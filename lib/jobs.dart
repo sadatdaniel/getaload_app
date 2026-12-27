@@ -8,6 +8,7 @@ import 'api.dart';
 import 'settings.dart';
 import 'launch.dart';
 import 'media.dart';
+import 'peers.dart';
 import 'ui.dart';
 
 class JobsView extends StatefulWidget {
@@ -356,6 +357,8 @@ class _JobsViewState extends State<JobsView> {
       ],
       if (j['kind'] == 'torrent' && state != 'queued') ...[
         const MenuAction.divider(),
+        if (_live.containsKey(id))
+          MenuAction('Peers', icon: Icons.groups_outlined, onTap: () => showPeers(context, _api, id)),
         MenuAction(
           'Verify data',
           icon: Icons.fact_check_outlined,

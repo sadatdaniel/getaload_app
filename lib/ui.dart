@@ -263,6 +263,36 @@ class Choice<T> extends StatelessWidget {
   );
 }
 
+/// A centered popup with a title and a close button (not an Android-style bottom sheet), on phones and big
+/// screens alike.
+Future<void> showPopup(BuildContext context, String title, WidgetBuilder content) => showDialog(
+  context: context,
+  builder: (c) => Dialog(
+    insetPadding: const EdgeInsets.all(24),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(title, style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                ),
+                IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close), tooltip: 'Close'),
+              ],
+            ),
+          ),
+          Flexible(child: content(c)),
+        ],
+      ),
+    ),
+  ),
+);
+
 /// A centered confirmation dialog (instead of a bottom sheet). Returns true when the action is chosen.
 Future<bool> confirm(
   BuildContext context, {

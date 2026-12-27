@@ -555,34 +555,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  // Options open as a centered popup (not an Android-style bottom sheet), on phones and big screens alike.
-  Future<void> _popup(String title, WidgetBuilder content) => showDialog(
-    context: context,
-    builder: (c) => Dialog(
-      insetPadding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(title, style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  ),
-                  IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close), tooltip: 'Close'),
-                ],
-              ),
-            ),
-            Flexible(child: content(c)),
-          ],
-        ),
-      ),
-    ),
-  );
+  Future<void> _popup(String title, WidgetBuilder content) => showPopup(context, title, content);
 
   void _tracks() {
     _popup(
