@@ -146,19 +146,23 @@ class _JobsViewState extends State<JobsView> {
   Future<void> _remove(Map<String, dynamic> j) async {
     // Unfinished: the partial data is useless on its own, so deleting it is the default (like qBittorrent).
     final st = j['state'];
-    var files = st != 'done' && st != 'seeding';
+    // A copy to Drive has no files of its own, only the original it uploads: that always stays.
+    final copy = j['kind'] == 'copy';
+    var files = !copy && st != 'done' && st != 'seeding';
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
-          title: const Text('Remove download?'),
-          content: CheckboxListTile(
-            value: files,
-            onChanged: (v) => set(() => files = v ?? false),
-            title: const Text('Also delete its files on the server'),
-            subtitle: const Text('Unfinished downloads: the partial data cannot be resumed once removed.'),
-            contentPadding: EdgeInsets.zero,
-          ),
+          title: Text(copy ? 'Remove this copy?' : 'Remove download?'),
+          content: copy
+              ? const Text('The upload stops. Your file on the server stays.')
+              : CheckboxListTile(
+                  value: files,
+                  onChanged: (v) => set(() => files = v ?? false),
+                  title: const Text('Also delete its files on the server'),
+                  subtitle: const Text('Unfinished downloads: the partial data cannot be resumed once removed.'),
+                  contentPadding: EdgeInsets.zero,
+                ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),

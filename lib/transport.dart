@@ -3,13 +3,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'api.dart';
 
 /// An HttpClient that accepts a self-signed certificate only if it is the paired one (empty fp: normal TLS).
-HttpClient pinnedClient(String fp) => HttpClient()
+/// With a pin no authority is trusted, so every certificate goes through the check before a token is sent: a
+/// certificate for this address from some public authority is refused too.
+HttpClient pinnedClient(String fp) => HttpClient(context: fp.isEmpty ? null : SecurityContext(withTrustedRoots: false))
   ..connectionTimeout = const Duration(seconds: 10)
-  // Called only for certificates the system does not trust (self-signed).
+  // Called for certificates that are not trusted by the context above.
   ..badCertificateCallback = (cert, host, port) => fp.isNotEmpty && fingerprint(cert.der) == fp;
 
 class Transport {
@@ -52,17 +55,19 @@ class Transport {
 
   Future<(int, List<int>)> bytes(Uri u, Map<String, String> headers) async {
     final resp = await _open('GET', u, headers, null);
-    final b = <int>[];
+    final b = BytesBuilder(copy: false);
     await for (final c in resp) {
-      b.addAll(c);
+      b.add(c);
     }
-    return (resp.statusCode, b);
+    return (resp.statusCode, b.takeBytes());
   }
 
   Stream<String> lines(Uri u, Map<String, String> headers) async* {
     final resp = await _open('GET', u, headers, null);
     if (resp.statusCode != 200) throw ApiError(resp.statusCode, 'HTTP ${resp.statusCode}');
-    yield* resp.transform(utf8.decoder).transform(const LineSplitter());
+    // The server sends every second. Silence means the connection is gone (Wi-Fi to mobile data): end it, so the
+    // caller connects again instead of showing old progress until the phone notices.
+    yield* resp.timeout(const Duration(seconds: 20)).transform(utf8.decoder).transform(const LineSplitter());
   }
 
   /// Saves u to [file] (a .part file first), reporting (received, total). total is -1 when unknown.
@@ -73,11 +78,13 @@ class Transport {
     final out = part.openWrite();
     var got = 0;
     try {
-      await for (final chunk in resp) {
-        out.add(chunk);
-        got += chunk.length;
-        progress(got, resp.contentLength);
-      }
+      // addStream reads only as fast as the storage writes; add() would pile a fast download up in memory.
+      await out.addStream(
+        resp.map((chunk) {
+          progress(got += chunk.length, resp.contentLength);
+          return chunk;
+        }),
+      );
       await out.close();
       await part.rename(file);
     } catch (_) {
@@ -88,7 +95,7 @@ class Transport {
   }
 
   /// For a server typed in by hand: the fingerprint of its certificate if the system does not trust it
-  /// (self-signed), '' if it does or if it is plain HTTP. The user compares it with `dmn connect`.
+  /// (self-signed), '' if it does or if it is plain HTTP. The user compares it with `getaload connect`.
   static Future<String> probeFingerprint(String url) async {
     var fp = '';
     final h = HttpClient()
@@ -112,7 +119,7 @@ class Transport {
 
   static const _firewallHint =
       'Check the address (the server\'s public IP, not 10.x or 192.168.x when you are away) and that the port is '
-      'open in the server\'s firewall and, on a cloud VM, in the provider\'s console. "sudo dmn connect" on the '
+      'open in the server\'s firewall and, on a cloud VM, in the provider\'s console. "sudo getaload connect" on the '
       'server shows the steps.';
 
   static bool get canDownload => true;
