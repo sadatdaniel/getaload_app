@@ -44,6 +44,11 @@ class AppSettings extends ChangeNotifier {
   String get preferredLanguages => _p.getString('preferredLanguages') ?? '';
   set preferredLanguages(String v) => _set('preferredLanguages', v);
 
+  /// The language last chosen in Find subtitles ("en"); its files are also switched on first when playing.
+  /// Until then the device's language.
+  String get subtitleLanguage => _p.getString('subtitleLanguage') ?? PlatformDispatcher.instance.locale.languageCode;
+  set subtitleLanguage(String v) => _set('subtitleLanguage', v);
+
   // ---- look ----
 
   /// light (default), dark or system.

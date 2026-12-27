@@ -1,6 +1,7 @@
 // What the player plays, independent of where it comes from: a server file, a file on the phone, or
 // later a stream from a plugin (Stremio-style addons). New sources only have to build a Playable.
 import 'api.dart';
+import 'subtitles.dart';
 
 class SubtitleSource {
   final String url, title, language;
@@ -60,24 +61,38 @@ class Playable {
   );
 }
 
-const subtitleExts = {'srt', 'vtt', 'ass', 'ssa', 'sub'};
-
-/// A server file as a Playable, with subtitle files of the same name in the same folder attached.
-Future<Playable> serverPlayable(Api api, FileEntry e, List<FileEntry> siblings) async {
-  final base = e.name.contains('.') ? e.name.substring(0, e.name.lastIndexOf('.')) : e.name;
+/// A video's subtitle files: those named after it in the same folder or in a "Subs" folder there, and everything in
+/// "Subs" when it is the only video.
+Future<List<SubtitleSource>> subtitlesOf(Api api, FileEntry e, List<FileEntry> siblings) async {
   final subs = <SubtitleSource>[];
-  for (final s in siblings) {
-    if (s.dir || !subtitleExts.contains(s.ext) || !s.name.startsWith(base)) continue;
-    // "Movie.en.srt" → language "en"
-    final mid = s.name.substring(base.length, s.name.length - s.ext.length - 1).replaceAll('.', '');
-    subs.add(SubtitleSource((await api.signedUrl(s)).toString(), title: s.name, language: mid));
+  Future<void> add(FileEntry s, String tag) async =>
+      subs.add(SubtitleSource((await api.signedUrl(s)).toString(), title: s.name, language: tag.split('.').last));
+  for (final s in siblings.where((s) => s.isSubtitle)) {
+    final tag = subtitleTag(s.name, e.name);
+    if (tag != null) await add(s, tag);
   }
+  final dir = siblings
+      .where((s) => s.dir && RegExp(r'^sub(s|titles?)?$', caseSensitive: false).hasMatch(s.name))
+      .firstOrNull;
+  if (dir != null && e.isVideo) {
+    final alone = siblings.where((s) => s.isVideo).length == 1;
+    final files = await api.list(dir.path).catchError((_) => <FileEntry>[]); // playing matters more
+    for (final s in files.where((s) => s.isSubtitle)) {
+      final tag = subtitleTag(s.name, e.name);
+      if (tag != null || alone) await add(s, tag ?? stemOf(s.name).split(RegExp(r'[._ -]')).last);
+    }
+  }
+  return subs;
+}
+
+/// A server file as a Playable, with its subtitle files.
+Future<Playable> serverPlayable(Api api, FileEntry e, List<FileEntry> siblings) async {
   return Playable(
     id: 'server:${api.server.url}:${e.archive ?? ''}:${e.path}',
     title: e.name,
     url: (await api.signedUrl(e)).toString(),
     via: api.server,
-    subtitles: subs,
+    subtitles: await subtitlesOf(api, e, siblings),
     source: {'server': api.server.url, 'path': e.path, 'archive': e.archive ?? ''},
   );
 }

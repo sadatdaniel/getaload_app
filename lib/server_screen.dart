@@ -41,6 +41,7 @@ class _ServerScreenState extends State<ServerScreen> {
     _checkUpdate();
     _loadLeftovers();
     _loadAddons();
+    _loadSubtitles();
   }
 
   @override
@@ -301,6 +302,24 @@ class _ServerScreenState extends State<ServerScreen> {
     } catch (_) {} // older server: no add-on support
   }
 
+  bool? _subtitles; // whether people can search for subtitles on this server; null: not known (or an older server)
+
+  Future<void> _loadSubtitles() async {
+    try {
+      final on = (await _api.call('GET', '/v1/subtitles/settings'))['search'] as bool;
+      if (mounted) setState(() => _subtitles = on);
+    } catch (_) {}
+  }
+
+  Future<void> _setSubtitles(bool on) async {
+    try {
+      await _admin.call('PUT', '/v1/subtitles/settings', {'search': on});
+    } catch (e) {
+      _toast(e.toString());
+    }
+    _loadSubtitles();
+  }
+
   Future<void> _setAddons(bool on) async {
     try {
       await _admin.call('PUT', '/v1/addons/enabled', {'enabled': on});
@@ -498,6 +517,12 @@ class _ServerScreenState extends State<ServerScreen> {
             title: 'Server',
             children: [
               SettingsRow(title: 'Name', subtitle: s.name, onTap: _rename),
+              if (admin && _subtitles != null)
+                SettingsRow(
+                  title: 'Subtitle search',
+                  subtitle: 'The server asks Cinemeta and OpenSubtitles when someone searches.',
+                  trailing: Switch(value: _subtitles!, onChanged: _setSubtitles),
+                ),
               SettingsRow(
                 title: 'Address',
                 trailing: SelectableText(s.url, style: mono),

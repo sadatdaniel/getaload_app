@@ -120,6 +120,9 @@ class FileEntry {
       !dir && const {'mp4', 'mkv', 'webm', 'avi', 'mov', 'm4v', 'ts', 'm2ts', 'wmv', 'flv'}.contains(ext);
   bool get isAudio => !dir && const {'mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav'}.contains(ext);
 
+  static const subtitleExts = {'srt', 'vtt', 'ass', 'ssa', 'sub'};
+  bool get isSubtitle => !dir && subtitleExts.contains(ext);
+
   static const textExts = {
     'txt',
     'md',

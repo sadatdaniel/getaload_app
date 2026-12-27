@@ -4,8 +4,8 @@
 
 `lib/`: `main.dart` (app, theme, navigation), `api.dart` + `transport*.dart` (client; pinned on Android, fetch on
 web), `jobs.dart` + `add.dart` (downloads), `files.dart` + `icons.dart` + `viewer.dart` (file manager),
-`library.dart` (media), `watch.dart` (watch progress on the server), `users.dart` (your devices, server control, people),
-`player.dart` + `proxy*.dart` + `media.dart` (playback), `settings_screen.dart` (the topic list; a GNOME-style sidebar on
+`library.dart` (media), `select.dart` (mouse and keyboard selection for Files and Media), `file_actions.dart`, `watch.dart` (watch progress on the server), `users.dart` (your devices, server control, people),
+`player.dart` + `player_subs.dart` + `subtitles.dart` (reading, finding and sending subtitle files) + `proxy*.dart` + `media.dart` (playback), `settings_screen.dart` (the topic list; a GNOME-style sidebar on
 wide screens, one page per topic on phones), `settings.dart` (this device's choices, positions, Continue watching),
 `server_screen.dart` (server, network, add-ons, downloads and Drive sections, picked with `only:`), `ui.dart` (context
 menus, settings rows, dialogs), `pair.dart` (adding servers and signing in with name + PIN).

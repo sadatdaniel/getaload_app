@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'add.dart';
 import 'api.dart';
@@ -9,6 +10,7 @@ import 'settings.dart';
 import 'launch.dart';
 import 'media.dart';
 import 'peers.dart';
+import 'select.dart';
 import 'ui.dart';
 
 class JobsView extends StatefulWidget {
@@ -41,6 +43,7 @@ class _JobsViewState extends State<JobsView> {
     _sub?.cancel();
     _retry?.cancel();
     _refresh?.cancel();
+    _keys.dispose();
     _api.close();
     super.dispose();
   }
@@ -168,6 +171,7 @@ class _JobsViewState extends State<JobsView> {
 
   // The only way to put something on the server: queue a download (see add.dart). No uploads.
   final _panel = GlobalKey<AddPanelState>();
+  final _keys = FocusNode(debugLabel: 'downloads');
 
   @override
   Widget build(BuildContext context) {
@@ -199,16 +203,23 @@ class _JobsViewState extends State<JobsView> {
     } else {
       items = [for (final j in _jobs!) _tile(j)];
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: TorrentDropTarget(
-        panel: _panel,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            AddPanel(key: _panel, api: _api, onAdded: _load),
-            ...items,
-          ],
+    return Keys(
+      focus: _keys,
+      // Pasting anywhere on the page fills the link field, like a paste into it.
+      bindings: {ctrl(LogicalKeyboardKey.keyV): () => _panel.currentState?.paste()},
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: FileDrop(
+          extensions: const {'torrent'},
+          label: (_) => 'Drop .torrent files to download them',
+          onDrop: (files, _) => _panel.currentState?.addTorrents(files),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              AddPanel(key: _panel, api: _api, onAdded: _load),
+              ...items,
+            ],
+          ),
         ),
       ),
     );
