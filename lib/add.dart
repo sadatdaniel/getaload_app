@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'settings.dart';
+import 'shared.dart';
 import 'ui.dart';
 import 'video_options.dart';
 
@@ -62,7 +63,27 @@ class AddPanelState extends State<AddPanel> {
   bool _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    shared.addListener(_shared);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _shared());
+  }
+
+  // Something another app handed over: links go into the box, a .torrent opens its options.
+  void _shared() {
+    final s = shared.value;
+    if (s == null || !mounted) return;
+    shared.value = null;
+    if (s.torrent case final t?) {
+      addTorrents([t], ask: true);
+    } else {
+      _link.text = s.links;
+    }
+  }
+
+  @override
   void dispose() {
+    shared.removeListener(_shared);
     _link.dispose();
     super.dispose();
   }
@@ -140,8 +161,8 @@ class AddPanelState extends State<AddPanel> {
     _link.clear();
   }
 
-  /// Entry point for torrents from the picker, a drop, or the share sheet later.
-  Future<void> addTorrents(List<(String, Uint8List)> files) async {
+  /// Entry point for torrents from the picker, a drop or another app. [ask] always shows the options first.
+  Future<void> addTorrents(List<(String, Uint8List)> files, {bool ask = false}) async {
     final ts = files.where((f) => f.$1.toLowerCase().endsWith('.torrent') && f.$2.isNotEmpty).toList();
     if (ts.isEmpty) {
       _toast('Only .torrent files can be added here. Links go in the box above.');
@@ -149,7 +170,7 @@ class AddPanelState extends State<AddPanel> {
     }
     final s = AppSettings.instance;
     var opts = AddOptions.fromJson(s.torrentDefaults);
-    if (s.torrentAsk) {
+    if (s.torrentAsk || ask) {
       final picked = await showDialog<AddOptions>(
         context: context,
         builder: (_) => _TorrentDialog(names: [for (final t in ts) t.$1], initial: opts),

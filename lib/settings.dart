@@ -62,6 +62,15 @@ class AppSettings extends ChangeNotifier {
   bool get filesGrid => _p.getBool('filesGrid') ?? true;
   set filesGrid(bool v) => _set('filesGrid', v);
 
+  // ---- app updates (Android) ----
+
+  DateTime get appUpdateChecked => DateTime.fromMillisecondsSinceEpoch(_int('appUpdateChecked', 0));
+  set appUpdateChecked(DateTime v) => _set('appUpdateChecked', v.millisecondsSinceEpoch);
+
+  /// The version the person answered "Later" to.
+  String get appUpdateSkipped => _p.getString('appUpdateSkipped') ?? '';
+  set appUpdateSkipped(String v) => _set('appUpdateSkipped', v);
+
   // ---- adding torrents ----
 
   /// Show the options dialog when torrents are added; off after "Don't ask again".
