@@ -8,7 +8,8 @@ web), `jobs.dart` + `add.dart` (downloads), `files.dart` + `icons.dart` + `viewe
 `player.dart` + `player_subs.dart` + `subtitles.dart` (reading, finding and sending subtitle files) + `proxy*.dart` + `media.dart` (playback), `settings_screen.dart` (the topic list; a GNOME-style sidebar on
 wide screens, one page per topic on phones), `settings.dart` (this device's choices, positions, Continue watching),
 `server_screen.dart` (server, network, add-ons, downloads and Drive sections, picked with `only:`), `ui.dart` (context
-menus, settings rows, dialogs), `pair.dart` (adding servers and signing in with name + PIN).
+menus, settings rows, dialogs), `updates.dart` (updates when the app opens), `shared.dart` (links from other apps),
+`pair.dart` (adding servers and signing in with name + PIN).
 
 ## How a few things work
 
@@ -34,6 +35,10 @@ flutter build apk --release
 
 Rules from the server repo apply: never commit tokens, keystores or personal data; test only
 against our own local servers and content (rule 7).
+
+## CI
+
+Every push: format (`dart format -l 120`), analysis, tests, the web build and a debug APK (`.github/workflows/ci.yml`).
 
 ## Releases
 
