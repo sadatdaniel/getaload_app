@@ -3,16 +3,22 @@
 import 'dart:async';
 
 import 'package:android_intent_plus/android_intent.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide Playable, Playlist;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'api.dart';
+import 'files.dart' show pickFolder;
 import 'media.dart';
+import 'player_subs.dart';
 import 'proxy.dart' if (dart.library.js_interop) 'proxy_web.dart';
 import 'settings.dart';
+import 'subtitles.dart';
 import 'ui.dart';
 import 'watch.dart';
 
@@ -52,10 +58,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   late double _subScale = _s.subtitleScale;
   BoxFit _fit = BoxFit.contain;
   String _hwdec = '';
-  double _subDelay = 0, _audioDelay = 0;
-  String _secondary = 'no';
+  double _audioDelay = 0;
+  late final _subs = PlayerSubs(_player, _mpv);
   late final SubStyle _st1 = _s.subStyle(1), _st2 = _s.subStyle(2); // mutated in place, saved on change
-  double _subDelay2 = 0;
   bool _stats = false; // the stats-for-nerds overlay
   Map<String, String> _statVals = {};
   Timer? _statTimer;
@@ -100,9 +105,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!_rotatedByHand && w != null && h != null && w > 0 && h > 0) _orient(w > h);
   }
 
+  // The server the item is on, and its path there (null: a stream or a file on the phone, nothing can be saved).
+  late final Api? _api = widget.item.via == null ? null : Api(widget.item.via!);
+  String? get _path => (_item.source['archive'] ?? '').isEmpty && _api != null ? _item.source['path'] : null;
+
   @override
   void initState() {
     super.initState();
+    _subs.addListener(() => mounted ? setState(() {}) : null);
     _hwdec = _s.hwdec;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _player.stream.error.listen(_onError);
@@ -134,7 +144,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _saver?.cancel();
     _statTimer?.cancel();
     _save(force: true);
+    _subs.dispose();
+    _api?.close();
     _player.dispose();
+    if (_madeFull) defaultExitNativeFullscreen();
     if (isPhone) SystemChrome.setPreferredOrientations([]); // back to the app's normal orientation
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
@@ -159,14 +172,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _openedAt = DateTime.now();
     final url = await LocalProxy.instance.wrap(_item.url, _item.via);
     await _player.open(Media(url, httpHeaders: _item.headers, start: start));
-    for (final sub in _item.subtitles) {
-      final u = await LocalProxy.instance.wrap(sub.url, _item.via);
-      if (mpv != null) {
-        await mpv.command(['sub-add', u, 'auto', sub.title, sub.language]); // listed, not forced on
-      } else {
-        await _player.setSubtitleTrack(SubtitleTrack.uri(u, title: sub.title, language: sub.language));
-        break; // web: one external subtitle
-      }
+    try {
+      await _subs.open(_item);
+    } catch (e) {
+      _toast(e.toString()); // the video plays without them
     }
     if (start != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -215,12 +224,35 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _item = next;
         _index = i;
         _error = '';
-        _secondary = 'no';
       });
       await _open();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  void _toast(String m) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  // Our own fullscreen: media_kit's opens another route, which would lose our subtitles and overlays. Asking the
+  // window itself also notices when the browser left fullscreen by Escape.
+  bool _madeFull = false;
+  Future<void> _fullscreen() async {
+    final v = View.of(context);
+    if (v.physicalSize.height >= v.display.size.height - 1) return defaultExitNativeFullscreen();
+    _madeFull = true;
+    return defaultEnterNativeFullscreen();
+  }
+
+  DateTime _clickedAt = DateTime(0);
+  // A double-click on the picture (not on the bars above and below it) switches fullscreen.
+  void _doubleClick(PointerUpEvent e) {
+    final h = MediaQuery.sizeOf(context).height, now = DateTime.now();
+    if (!isDesktop || e.position.dy < 64 || e.position.dy > h - 110) return;
+    final twice = now.difference(_clickedAt) < const Duration(milliseconds: 400);
+    _clickedAt = twice ? DateTime(0) : now;
+    if (twice) _fullscreen();
   }
 
   void _volumeBy(double d) => _player.setVolume((_player.state.volume + d).clamp(0, 100));
@@ -347,14 +379,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
             _s.setSubStyle(n, st);
           }
 
-          Future<void> delay(double d) async {
-            final prop = n == 1 ? 'sub-delay' : 'secondary-sub-delay';
-            setState(() => n == 1 ? _subDelay += d : _subDelay2 += d);
-            set(() {});
-            await _mpv?.setProperty(prop, '${n == 1 ? _subDelay : _subDelay2}');
-          }
-
-          final dl = n == 1 ? _subDelay : _subDelay2;
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(
@@ -407,19 +431,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ),
                   FilterChip(label: const Text('Bold'), selected: st.bold, onSelected: (v) => apply(() => st.bold = v)),
                 ]),
-                if (_mpv != null) ...[
-                  const SizedBox(height: 8),
-                  _stepper(
-                    'Timing',
-                    '${dl >= 0 ? '+' : ''}${dl.toStringAsFixed(1)} s',
-                    () => delay(-0.1),
-                    () => delay(0.1),
-                  ),
-                  Text(
-                    'Plus shows the subtitle later, minus earlier.',
-                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                ],
+                const SizedBox(height: 8),
+                _timing(n - 1, () => set(() {})),
                 const SizedBox(height: 8),
                 TextButton(
                   onPressed: () => apply(() {
@@ -555,119 +568,178 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  // Options open as a centered popup (not an Android-style bottom sheet), on phones and big screens alike.
-  Future<void> _popup(String title, WidgetBuilder content) => showDialog(
-    context: context,
-    builder: (c) => Dialog(
-      insetPadding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(title, style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  ),
-                  IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close), tooltip: 'Close'),
-                ],
-              ),
-            ),
-            Flexible(child: content(c)),
-          ],
-        ),
-      ),
-    ),
+  Future<void> _popup(String title, WidgetBuilder content) => showPopup(context, title, content);
+
+  // ---- choosing tracks and subtitles ----
+
+  Widget _timing(int n, VoidCallback changed) => _stepper(
+    'Timing (+ later, − earlier)',
+    '${_subs.delay[n] >= 0 ? '+' : ''}${_subs.delay[n].toStringAsFixed(1)} s',
+    () => _subs.shift(n, -0.1).then((_) => changed()),
+    () => _subs.shift(n, 0.1).then((_) => changed()),
   );
 
-  void _tracks() {
-    _popup(
-      'Audio, subtitles and video',
-      (c) => StatefulBuilder(
-        builder: (c, set) {
-          final tr = _player.state.tracks, cur = _player.state.track;
-          final audio = tr.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
-          final subs = tr.subtitle.where((t) => t.id != 'auto' && t.id != 'no').toList();
-          final video = tr.video.where((t) => t.id != 'auto' && t.id != 'no').toList();
-          return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+  /// Shows a subtitle file of the server. Returns its id in [_subs].
+  Future<String> _useFile(String path) async {
+    final e = FileEntry(name: path.split('/').last, path: path);
+    final tag = subtitleTag(e.name, _path?.split('/').last ?? '') ?? '';
+    await _subs.add(
+      SubtitleSource((await _api!.signedUrl(e)).toString(), title: e.name, language: tag.split('.').first),
+      _item.via,
+    );
+    return _subs.chosen[0];
+  }
+
+  void _find() {
+    String? before; // trying the next result replaces the last one, here as on the server
+    findSubtitles(
+      context,
+      _api!,
+      _path!,
+      onUse: (path) async {
+        final id = await _useFile(path);
+        if (before != null) await _subs.remove(before!);
+        before = id;
+      },
+    );
+  }
+
+  /// Subtitle files from this device: saved next to the video on the server, and shown.
+  Future<void> _addFiles(List<(String, Uint8List)> files) async {
+    final video = _path;
+    if (video == null) return _toast('Subtitles can only be added to files on your server.');
+    if (files.isEmpty) return _toast('Only subtitle files can be added here.');
+    try {
+      for (final (name, data) in files) {
+        await _useFile(await uploadSubtitle(_api!, name, data, video: video));
+      }
+      Api.filesChanged.value++;
+      _toast(files.length == 1 ? 'Subtitles added and saved next to the video' : '${files.length} subtitles added');
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Future<void> _browse() async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: FileEntry.subtitleExts.toList(),
+    );
+    if (picked.isNotEmpty) await _addFiles([for (final f in picked) (f.name, await f.readAsBytes())]);
+  }
+
+  Future<void> _fromServer() async {
+    final dir = _path!.substring(0, _path!.lastIndexOf('/'));
+    final p = await pickFolder(context, _api!, '', file: (e) => e.isSubtitle, start: dir.isEmpty ? '/' : dir);
+    if (p == null) return;
+    try {
+      await _useFile(p);
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Future<void> _tracks() async {
+    await _subs.refresh();
+    if (!mounted) return;
+    await _popup(
+      'Subtitles and audio',
+      (c) => ListenableBuilder(
+        listenable: _subs,
+        builder: (c, _) => StatefulBuilder(
+          builder: (c, set) {
+            final cs = Theme.of(c).colorScheme;
+            final tr = _player.state.tracks, cur = _player.state.track;
+            final audio = tr.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+            final video = tr.video.where((t) => t.id != 'auto' && t.id != 'no').toList();
+            final subs = _subs.tracks;
+            void pick(int n, String id) => _subs.pick(n, id).catchError((e) => _toast(e.toString()));
+            Widget row(String title, {String? sub, IconData? icon, bool on = false, VoidCallback? tap}) => ListTile(
+              dense: true,
+              selected: on,
+              selectedTileColor: cs.primaryContainer,
+              leading: SizedBox(width: 20, child: Icon(on ? Icons.check : icon, size: 18)),
+              title: Text(title, style: const TextStyle(fontSize: 14)),
+              subtitle: sub == null || sub.isEmpty || sub == title
+                  ? null
+                  : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: tap,
+            );
+            // Leaves this window first: these open one of their own.
+            VoidCallback then(VoidCallback f) => () {
+              Navigator.pop(c);
+              f();
+            };
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (audio.isNotEmpty)
-                    _section('Audio', [
-                      for (final t in audio)
-                        ChoiceChip(
-                          label: Text(_label(t)),
-                          selected: cur.audio.id == t.id,
-                          onSelected: (_) => _player.setAudioTrack(t).then((_) => set(() {})),
-                        ),
-                    ]),
-                  _section('Subtitle 1', [
-                    ChoiceChip(
-                      label: const Text('Off'),
-                      selected: cur.subtitle.id == 'no',
-                      onSelected: (_) => _player.setSubtitleTrack(SubtitleTrack.no()).then((_) => set(() {})),
+                  row('Off', on: _subs.chosen[0] == 'no', tap: () => pick(0, 'no')),
+                  for (final (id, name, from) in subs)
+                    row(name, sub: from, on: _subs.chosen[0] == id, tap: () => pick(0, id)),
+                  if (_path != null) ...[
+                    const Divider(height: 13),
+                    row('Find subtitles online…', icon: Icons.search, tap: then(_find)),
+                    row('Choose from my files…', icon: Icons.folder_outlined, tap: then(_fromServer)),
+                    row(
+                      isDesktop ? 'Add from this computer…' : 'Add from this device…',
+                      sub: isDesktop ? 'Or drop a file on the video' : null,
+                      icon: Icons.upload_file_outlined,
+                      tap: then(_browse),
                     ),
-                    for (final t in subs)
-                      ChoiceChip(
-                        label: Text(_label(t)),
-                        selected: cur.subtitle.id == t.id,
-                        onSelected: (_) async {
-                          if (_secondary == t.id) {
-                            // The same track can't be both: it moves to subtitle 1 and subtitle 2 turns off.
-                            await _mpv?.setProperty('secondary-sid', 'no');
-                            _secondary = 'no';
-                          }
-                          await _player.setSubtitleTrack(t);
-                          set(() {});
-                        },
-                      ),
-                    ActionChip(
-                      avatar: const Icon(Icons.tune, size: 16),
-                      label: const Text('Position, timing, style'),
-                      onPressed: () => _subStyleDialog(1),
+                  ],
+                  const Divider(height: 13),
+                  if (_subs.chosen[0] != 'no')
+                    Padding(padding: const EdgeInsets.only(left: 16), child: _timing(0, () => set(() {}))),
+                  row('Position, size and style…', icon: Icons.tune, tap: then(() => _subStyleDialog(1))),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (subs.length > 1)
+                          _section('Second subtitle (shown at the same time)', [
+                            for (final (id, name, _) in [('no', 'Off', ''), ...subs])
+                              ChoiceChip(
+                                label: Text(name),
+                                selected: _subs.chosen[1] == id,
+                                // The first line's track can't be picked again here.
+                                onSelected: id != 'no' && id == _subs.chosen[0] ? null : (_) => pick(1, id),
+                              ),
+                            if (_subs.chosen[1] != 'no')
+                              ActionChip(
+                                avatar: const Icon(Icons.tune, size: 16),
+                                label: const Text('Position, timing, style'),
+                                onPressed: then(() => _subStyleDialog(2)),
+                              ),
+                          ]),
+                        if (audio.length > 1)
+                          _section('Audio', [
+                            for (final t in audio)
+                              ChoiceChip(
+                                label: Text(_label(t)),
+                                selected: cur.audio.id == t.id,
+                                onSelected: (_) => _player.setAudioTrack(t).then((_) => set(() {})),
+                              ),
+                          ]),
+                        if (video.length > 1)
+                          _section('Video', [
+                            for (final t in video)
+                              ChoiceChip(
+                                label: Text(_label(t)),
+                                selected: cur.video.id == t.id,
+                                onSelected: (_) => _player.setVideoTrack(t).then((_) => set(() {})),
+                              ),
+                          ]),
+                      ],
                     ),
-                  ]),
-                  if (_mpv != null && subs.length > 1)
-                    _section('Subtitle 2 (shown at the same time)', [
-                      for (final id in ['no', ...subs.map((t) => t.id)])
-                        ChoiceChip(
-                          label: Text(id == 'no' ? 'Off' : _label(subs.firstWhere((t) => t.id == id))),
-                          selected: _secondary == id,
-                          // Subtitle 1's track can't be picked again here.
-                          onSelected: id != 'no' && id == cur.subtitle.id
-                              ? null
-                              : (_) async {
-                                  await _mpv.setProperty('secondary-sid', id);
-                                  set(() => _secondary = id);
-                                },
-                        ),
-                      ActionChip(
-                        avatar: const Icon(Icons.tune, size: 16),
-                        label: const Text('Position, timing, style'),
-                        onPressed: () => _subStyleDialog(2),
-                      ),
-                    ]),
-                  if (video.length > 1)
-                    _section('Video', [
-                      for (final t in video)
-                        ChoiceChip(
-                          label: Text(_label(t)),
-                          selected: cur.video.id == t.id,
-                          onSelected: (_) => _player.setVideoTrack(t).then((_) => set(() {})),
-                        ),
-                    ]),
+                  ),
                 ],
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -708,18 +780,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ]),
                   const SizedBox(height: 8),
                   if (mpv != null) ...[
-                    _stepper(
-                      'Subtitle delay',
-                      '${_subDelay.toStringAsFixed(1)} s',
-                      () {
-                        update(() => _subDelay -= 0.1);
-                        mpv.setProperty('sub-delay', '$_subDelay');
-                      },
-                      () {
-                        update(() => _subDelay += 0.1);
-                        mpv.setProperty('sub-delay', '$_subDelay');
-                      },
-                    ),
                     _stepper(
                       'Audio delay',
                       '${_audioDelay.toStringAsFixed(1)} s',
@@ -770,7 +830,59 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final list = widget.list;
     final back = {5: Icons.replay_5, 10: Icons.replay_10, 30: Icons.replay_30}[step] ?? Icons.replay;
     final fwd = {5: Icons.forward_5, 10: Icons.forward_10, 30: Icons.forward_30}[step] ?? Icons.forward;
-    final theme = MaterialVideoControlsThemeData(
+    Widget button(IconData icon, String tip, VoidCallback? tap, {double size = 24}) => IconButton(
+      icon: Icon(icon),
+      iconSize: size,
+      tooltip: tip,
+      color: Colors.white,
+      disabledColor: Colors.white24,
+      onPressed: tap,
+    );
+    final title = Expanded(
+      child: Text(
+        list == null ? _item.title : '${_item.title}  ·  ${_index + 1} / ${list.length}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: Colors.white),
+      ),
+    );
+    final leave = button(Icons.arrow_back, 'Back (Esc)', () => Navigator.maybePop(context));
+    final prev = _index > 0 ? () => _go(-1) : null;
+    final next = list != null && _index + 1 < list.length ? () => _go(1) : null;
+    final tools = [
+      button(Icons.closed_caption_outlined, 'Subtitles and audio (C)', _tracks),
+      button(Icons.monitor_heart_outlined, 'Stats for nerds (I)', _toggleStats),
+      button(Icons.tune, 'Playback (S)', _quick),
+      button(Icons.open_in_new, 'Open with', _openWith),
+    ];
+    final fit = button(
+      Icons.aspect_ratio,
+      'Fit, fill or stretch',
+      () => setState(() => _fit = {BoxFit.contain: BoxFit.cover, BoxFit.cover: BoxFit.fill}[_fit] ?? BoxFit.contain),
+    );
+    // Computers: one bar at the bottom that follows the mouse, a click pauses, the wheel changes the volume.
+    final desktop = MaterialDesktopVideoControlsThemeData(
+      playAndPauseOnTap: true,
+      toggleFullscreenOnDoublePress: false, // ours, see _fullscreen
+      hideMouseOnControlsRemoval: true,
+      visibleOnMount: true,
+      keyboardShortcuts: const {}, // ours, see _shortcuts
+      topButtonBar: [leave, const SizedBox(width: 8), title],
+      bottomButtonBar: [
+        const MaterialDesktopPlayOrPauseButton(),
+        if (list != null) ...[
+          button(Icons.skip_previous, 'Previous file (P)', prev),
+          button(Icons.skip_next, 'Next file (N)', next),
+        ],
+        const MaterialDesktopVolumeButton(),
+        const MaterialDesktopPositionIndicator(),
+        const Spacer(),
+        ...tools,
+        fit,
+        button(Icons.fullscreen, 'Fullscreen (F)', _fullscreen),
+      ],
+    );
+    final touch = MaterialVideoControlsThemeData(
       // Off the screen edge (phones round their corners), and above the bottom buttons: media_kit draws the bar in
       // the same 56-high strip as that row, so anything under 56 + a gap puts the bar across the buttons.
       seekBarMargin: const EdgeInsets.fromLTRB(24, 0, 24, 64),
@@ -780,61 +892,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
       volumeGesture: true,
       brightnessGesture: true,
       speedUpOnLongPress: true,
-      topButtonBar: [
-        MaterialCustomButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.maybePop(context)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            list == null ? _item.title : '${_item.title}  ·  ${_index + 1} / ${list.length}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white),
-          ),
-        ),
-        MaterialCustomButton(icon: const Icon(Icons.closed_caption_outlined), onPressed: _tracks),
-        MaterialCustomButton(icon: const Icon(Icons.monitor_heart_outlined), onPressed: _toggleStats),
-        MaterialCustomButton(icon: const Icon(Icons.tune), onPressed: _quick),
-        MaterialCustomButton(icon: const Icon(Icons.open_in_new), onPressed: _openWith),
-      ],
+      topButtonBar: [leave, const SizedBox(width: 8), title, ...tools],
       primaryButtonBar: [
         const Spacer(flex: 2),
-        if (list != null)
-          MaterialCustomButton(
-            icon: Icon(Icons.skip_previous, color: _index > 0 ? null : Colors.white24),
-            iconSize: 32,
-            onPressed: () => _go(-1),
-          ),
+        if (list != null) button(Icons.skip_previous, 'Previous file', prev, size: 32),
         const Spacer(),
-        MaterialCustomButton(icon: Icon(back), iconSize: 36, onPressed: () => _seekBy(-step)),
+        button(back, 'Back $step s', () => _seekBy(-step), size: 36),
         const Spacer(),
         const MaterialPlayOrPauseButton(iconSize: 56),
         const Spacer(),
-        MaterialCustomButton(icon: Icon(fwd), iconSize: 36, onPressed: () => _seekBy(step)),
+        button(fwd, 'Forward $step s', () => _seekBy(step), size: 36),
         const Spacer(),
-        if (list != null)
-          MaterialCustomButton(
-            icon: Icon(Icons.skip_next, color: _index + 1 < list.length ? null : Colors.white24),
-            iconSize: 32,
-            onPressed: () => _go(1),
-          ),
+        if (list != null) button(Icons.skip_next, 'Next file', next, size: 32),
         const Spacer(flex: 2),
       ],
       bottomButtonBar: [
         const MaterialPositionIndicator(),
         const Spacer(),
         if (isPhone)
-          MaterialCustomButton(
-            icon: const Icon(Icons.screen_rotation),
-            onPressed: () {
-              _rotatedByHand = true;
-              _orient(!_landscape);
-            },
-          ),
-        MaterialCustomButton(
-          icon: const Icon(Icons.aspect_ratio),
-          onPressed: () =>
-              setState(() => _fit = {BoxFit.contain: BoxFit.cover, BoxFit.cover: BoxFit.fill}[_fit] ?? BoxFit.contain),
-        ),
+          button(Icons.screen_rotation, 'Rotate', () {
+            _rotatedByHand = true;
+            _orient(!_landscape);
+          }),
+        fit,
         // No fullscreen button: this screen is already fullscreen, and media_kit's fullscreen route would lose
         // our subtitle and stats overlays.
       ],
@@ -843,76 +923,95 @@ class _PlayerScreenState extends State<PlayerScreen> {
       backgroundColor: Colors.black,
       // Controls, subtitles and overlays stay clear of the notch and rounded corners (landscape especially).
       body: SafeArea(
-        child: CallbackShortcuts(
-          bindings: _shortcuts(step),
-          child: Focus(
-            focusNode: _keys,
-            autofocus: true,
-            // A click or tap on the video or its controls takes the keyboard focus; take it back, or Escape and the
-            // other shortcuts stop working after the first click.
-            child: Listener(
-              onPointerUp: (_) => _keys.requestFocus(),
-              child: Transform.translate(
-                offset: Offset(0, _drag),
-                child: Opacity(
-                  opacity: (1 - _drag / 500).clamp(0.4, 1.0),
-                  child: Stack(
-                    children: [
-                      MaterialVideoControlsTheme(
-                        normal: theme,
-                        fullscreen: theme,
-                        child: Video(
-                          controller: _video,
-                          fit: _fit,
-                          controls: MaterialVideoControls,
-                          // Hidden: _subtitles draws both lines with their own position and style.
-                          subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: Row(
-                          children: [
-                            const Spacer(),
-                            Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.translucent, // taps still reach the controls
-                                onVerticalDragUpdate: (d) =>
-                                    setState(() => _drag = (_drag + d.delta.dy).clamp(0.0, 600.0)),
-                                onVerticalDragEnd: _dragEnd,
-                                onVerticalDragCancel: () => setState(() => _drag = 0),
-                              ),
-                            ),
-                            const Spacer(),
-                          ],
-                        ),
-                      ),
-                      // Our two subtitle lines (media_kit's own view is hidden), and the stats overlay. Neither takes taps.
-                      IgnorePointer(
-                        child: StreamBuilder<List<String>>(
-                          stream: _player.stream.subtitle,
-                          initialData: _player.state.subtitle,
-                          builder: (c, snap) => _subtitles(snap.data ?? const []),
-                        ),
-                      ),
-                      if (_stats) Positioned(top: 64, left: 12, child: IgnorePointer(child: _statsBox())),
-                      if (_error.isNotEmpty)
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          bottom: 96,
-                          child: Material(
-                            color: Colors.black87,
-                            borderRadius: BorderRadius.circular(16),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Text(
-                                "Can't play this: $_error. Try \"Open with\" or the software decoder.",
-                                style: const TextStyle(color: Colors.white),
-                              ),
+        child: FileDrop(
+          extensions: FileEntry.subtitleExts,
+          label: (_) => 'Drop to show these subtitles',
+          onDrop: (files, _) => _addFiles(files),
+          child: CallbackShortcuts(
+            bindings: _shortcuts(step),
+            child: Focus(
+              focusNode: _keys,
+              autofocus: true,
+              // A click or tap on the video or its controls takes the keyboard focus; take it back, or Escape and the
+              // other shortcuts stop working after the first click.
+              child: Listener(
+                onPointerDown: (e) => e.buttons == kSecondaryButton ? _playerMenu(e.position) : null,
+                onPointerUp: (e) {
+                  _keys.requestFocus();
+                  _doubleClick(e);
+                },
+                child: Transform.translate(
+                  offset: Offset(0, _drag),
+                  child: Opacity(
+                    opacity: (1 - _drag / 500).clamp(0.4, 1.0),
+                    child: Stack(
+                      children: [
+                        MaterialVideoControlsTheme(
+                          normal: touch,
+                          fullscreen: touch,
+                          child: MaterialDesktopVideoControlsTheme(
+                            normal: desktop,
+                            fullscreen: desktop,
+                            child: Video(
+                              controller: _video,
+                              fit: _fit,
+                              controls: isDesktop ? MaterialDesktopVideoControls : MaterialVideoControls,
+                              // Hidden: _subtitles draws both lines with their own position and style.
+                              subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
                             ),
                           ),
                         ),
-                    ],
+                        if (!isDesktop)
+                          Positioned.fill(
+                            child: Row(
+                              children: [
+                                const Spacer(),
+                                Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.translucent, // taps still reach the controls
+                                    onVerticalDragUpdate: (d) =>
+                                        setState(() => _drag = (_drag + d.delta.dy).clamp(0.0, 600.0)),
+                                    onVerticalDragEnd: _dragEnd,
+                                    onVerticalDragCancel: () => setState(() => _drag = 0),
+                                  ),
+                                ),
+                                const Spacer(),
+                              ],
+                            ),
+                          ),
+                        // Our two subtitle lines (media_kit's own view is hidden), and the stats overlay. Neither takes taps.
+                        IgnorePointer(
+                          child: _mpv == null
+                              ? StreamBuilder(
+                                  stream: _player.stream.position, // about four times a second
+                                  builder: (c, _) => _subtitles(_subs.linesAt(_player.state.position)),
+                                )
+                              : StreamBuilder<List<String>>(
+                                  stream: _player.stream.subtitle,
+                                  initialData: _player.state.subtitle,
+                                  builder: (c, snap) => _subtitles(snap.data ?? const []),
+                                ),
+                        ),
+                        if (_stats) Positioned(top: 64, left: 12, child: IgnorePointer(child: _statsBox())),
+                        if (_error.isNotEmpty)
+                          Positioned(
+                            left: 16,
+                            right: 16,
+                            bottom: 96,
+                            child: Material(
+                              color: Colors.black87,
+                              borderRadius: BorderRadius.circular(16),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(
+                                  "Can't play this: $_error. Try \"Open with\" or the software decoder.",
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -923,7 +1022,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  // Common player keys (YouTube, VLC, mpv): space/k play-pause, arrows/j/l seek, up/down volume, m mute,
+  void _playerMenu(Offset at) => showContextMenu(context, at, [
+    MenuAction(
+      _player.state.playing ? 'Pause' : 'Play',
+      icon: _player.state.playing ? Icons.pause : Icons.play_arrow,
+      shortcut: 'Space',
+      onTap: _player.playOrPause,
+    ),
+    MenuAction('Subtitles and audio…', icon: Icons.closed_caption_outlined, shortcut: 'C', onTap: _tracks),
+    MenuAction('Playback…', icon: Icons.tune, shortcut: 'S', onTap: _quick),
+    if (isDesktop) MenuAction('Fullscreen', icon: Icons.fullscreen, shortcut: 'F', onTap: _fullscreen),
+  ]);
+
+  // Common player keys (YouTube, VLC, mpv): space/k play-pause, arrows/j/l seek, up/down volume, m mute, f fullscreen,
   // n/p next/previous file, [ ] speed, c tracks, s settings, Escape back.
   Map<ShortcutActivator, VoidCallback> _shortcuts(int step) {
     double muted = 0;
@@ -949,6 +1060,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious): () => _go(-1),
       const SingleActivator(LogicalKeyboardKey.bracketLeft): () => speed(-0.25),
       const SingleActivator(LogicalKeyboardKey.bracketRight): () => speed(0.25),
+      const SingleActivator(LogicalKeyboardKey.keyF): _fullscreen,
       const SingleActivator(LogicalKeyboardKey.keyC): _tracks,
       const SingleActivator(LogicalKeyboardKey.keyS): _quick,
       const SingleActivator(LogicalKeyboardKey.keyI): _toggleStats,

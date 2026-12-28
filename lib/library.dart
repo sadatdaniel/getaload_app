@@ -2,11 +2,15 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'file_actions.dart';
 import 'jobs.dart' show fmtBytes;
 import 'media.dart';
 import 'launch.dart';
+import 'select.dart';
 import 'servers.dart';
 import 'settings.dart';
+import 'subtitles.dart';
+import 'ui.dart';
 import 'watch.dart';
 
 class MediaView extends StatefulWidget {
@@ -23,6 +27,7 @@ class _MediaViewState extends State<MediaView> {
   List<FileEntry>? _items;
   String _error = '', _query = '';
   final _s = AppSettings.instance;
+  final _sel = Selection();
 
   @override
   void initState() {
@@ -37,6 +42,7 @@ class _MediaViewState extends State<MediaView> {
   void dispose() {
     _s.removeListener(_changed);
     Api.filesChanged.removeListener(_load);
+    _sel.dispose();
     _api.close();
     super.dispose();
   }
@@ -111,90 +117,133 @@ class _MediaViewState extends State<MediaView> {
     }
   }
 
+  void _menu(FileEntry e, Offset at) => showContextMenu(context, at, title: e.name, [
+    MenuAction('Play', icon: Icons.play_arrow, shortcut: 'Enter', onTap: () => _play(e)),
+    if (e.isVideo)
+      MenuAction(
+        'Find subtitles…',
+        icon: Icons.closed_caption_outlined,
+        onTap: () => findSubtitles(context, _api, e.path),
+      ),
+    MenuAction('Copy stream link', icon: Icons.link, onTap: () => copyStreamLink(context, _api, e)),
+    MenuAction(
+      Api.canDownload ? 'Download to this phone' : 'Download',
+      icon: Icons.download,
+      onTap: () => downloadFile(context, _api, e),
+    ),
+  ]);
+
   @override
   Widget build(BuildContext context) {
     final recent = _s.recent;
     final items = (_items ?? []).where((e) => _query.isEmpty || e.path.toLowerCase().contains(_query)).toList();
-    final page = RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          if (recent.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text('Continue watching', style: Theme.of(context).textTheme.titleMedium),
-            ),
-            SizedBox(
-              height: 112,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: recent.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (_, i) {
-                  final r = recent[i];
-                  final dur = (r['dur'] as int?) ?? 0, pos = (r['pos'] as int?) ?? 0;
-                  return SizedBox(
-                    width: 200,
-                    child: Card(
-                      clipBehavior: Clip.antiAlias,
-                      margin: EdgeInsets.zero,
-                      child: InkWell(
-                        onTap: () => _resume(r),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Icon(Icons.play_circle_outline),
-                              const Spacer(),
-                              Text(r['item']['title'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
-                              const SizedBox(height: 6),
-                              LinearProgressIndicator(value: dur > 0 ? pos / dur : 0),
-                            ],
+    _sel.show([for (final e in items) e.path]);
+    final page = SelectArea(
+      selection: _sel,
+      columns: () => 1,
+      onOpen: (path) => _play(items.firstWhere((e) => e.path == path)),
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            if (recent.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text('Continue watching', style: Theme.of(context).textTheme.titleMedium),
+              ),
+              SizedBox(
+                height: 112,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: recent.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (_, i) {
+                    final r = recent[i];
+                    final dur = (r['dur'] as int?) ?? 0, pos = (r['pos'] as int?) ?? 0;
+                    return SizedBox(
+                      width: 200,
+                      child: Card(
+                        clipBehavior: Clip.antiAlias,
+                        margin: EdgeInsets.zero,
+                        child: InkWell(
+                          onTap: () => _resume(r),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.play_circle_outline),
+                                const Spacer(),
+                                Text(r['item']['title'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
+                                const SizedBox(height: 6),
+                                LinearProgressIndicator(value: dur > 0 ? pos / dur : 0),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Search media',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(28))),
+                ),
+                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
               ),
             ),
+            if (_items == null && _error.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(_error)),
+            if (_items != null && items.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: Text('No videos or music on this server yet.')),
+              ),
+            for (final e in items)
+              SelectTile(
+                key: ValueKey(e.path),
+                selection: _sel,
+                id: e.path,
+                onOpen: () => _play(e),
+                onMenu: (at) => _menu(e, at),
+                child: ListTile(
+                  leading: Icon(e.isAudio ? Icons.music_note_outlined : Icons.movie_outlined),
+                  title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    '${_parent(e.path)} · ${fmtBytes(e.size)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_s.position('server:${widget.server.url}::${e.path}') != null)
+                        const Icon(Icons.timelapse, size: 18),
+                      Builder(
+                        builder: (b) => IconButton(
+                          icon: const Icon(Icons.more_vert),
+                          tooltip: 'Actions',
+                          onPressed: () => _menu(e, anchorOf(b)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: TextField(
-              decoration: const InputDecoration(
-                hintText: 'Search media',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(28))),
-              ),
-              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-            ),
-          ),
-          if (_items == null && _error.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(_error)),
-          if (_items != null && items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: Text('No videos or music on this server yet.')),
-            ),
-          for (final e in items)
-            ListTile(
-              leading: Icon(e.isAudio ? Icons.music_note_outlined : Icons.movie_outlined),
-              title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${_parent(e.path)} · ${fmtBytes(e.size)}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              trailing: _s.position('server:${widget.server.url}::${e.path}') != null
-                  ? const Icon(Icons.timelapse, size: 18)
-                  : null,
-              onTap: () => _play(e),
-            ),
-        ],
+        ),
       ),
     );
     if (recent.isEmpty) return page;
