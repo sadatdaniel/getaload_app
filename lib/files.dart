@@ -1,17 +1,18 @@
 // File manager for one server: browse folders and archives, rename, move, copy, delete, copy to Drive,
 // download to the phone, share a link.
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'file_actions.dart';
 import 'icons.dart';
 import 'jobs.dart' show fmtBytes;
 import 'media.dart';
-import 'phone.dart';
 import 'launch.dart';
+import 'select.dart';
 import 'settings.dart';
+import 'subtitles.dart';
 import 'ui.dart';
 import 'viewer.dart' deferred as viewer;
 
@@ -39,7 +40,17 @@ class _FilesViewState extends State<FilesView> {
   String _error = '';
   String _free = '';
 
+  final _sel = Selection();
+  int _columns = 1;
+  // Cut or copied in this app, pasted into any folder. Shared by the servers' views only through [_clipFrom].
+  static List<FileEntry> _clip = [];
+  static bool _clipCut = false;
+  static String _clipFrom = '';
+
   _Place get _here => _stack.last;
+  bool get _readOnly => _here.archive != null;
+  FileEntry _entry(String path) => _entries!.firstWhere((e) => e.path == path);
+  List<FileEntry> get _chosen => (_entries ?? []).where((e) => _sel.has(e.path)).toList();
 
   @override
   void initState() {
@@ -51,6 +62,7 @@ class _FilesViewState extends State<FilesView> {
   @override
   void dispose() {
     Api.filesChanged.removeListener(_load);
+    _sel.dispose();
     _api.close();
     super.dispose();
   }
@@ -91,6 +103,7 @@ class _FilesViewState extends State<FilesView> {
   }
 
   void _go(_Place p) {
+    _sel.clear();
     _stack.add(p);
     _entries = null;
     _load();
@@ -98,6 +111,7 @@ class _FilesViewState extends State<FilesView> {
 
   bool _up() {
     if (_stack.length == 1) return false;
+    _sel.clear();
     _stack.removeLast();
     _entries = null;
     _load();
@@ -108,33 +122,29 @@ class _FilesViewState extends State<FilesView> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
-  Future<void> _act(Future<void> Function() f, String ok) async {
-    try {
-      await f();
-      _toast(ok);
-      Api.filesChanged.value++; // also reloads this folder
-    } catch (e) {
-      _toast(e.toString());
+  // Runs [f] for each file and reports once. One that fails doesn't stop the others.
+  Future<void> _each(List<FileEntry> es, Future<void> Function(FileEntry e) f, String done) async {
+    final failed = <String>[];
+    for (final e in es) {
+      try {
+        await f(e);
+      } catch (x) {
+        failed.add(e.name.isEmpty ? '$x' : '${e.name}: $x');
+      }
     }
+    final ok = es.length - failed.length;
+    _toast(
+      failed.isEmpty
+          ? (ok == 1 ? done : '$done ($ok)')
+          : [if (ok > 0) '$done ($ok).', '${failed.length} failed: ${failed.first}'].join(' '),
+    );
+    Api.filesChanged.value++; // also reloads this folder
   }
+
+  Future<void> _act(Future<void> Function() f, String ok) => _each([FileEntry(name: '', path: '')], (_) => f(), ok);
 
   String _join(String dir, String name) => dir == '/' ? '/$name' : '$dir/$name';
   String _parent(String p) => p.lastIndexOf('/') <= 0 ? '/' : p.substring(0, p.lastIndexOf('/'));
-
-  // Pointer event times, not wall-clock: a slow folder load delays handling the second click of a double-click.
-  Duration _down = Duration.zero, _opened = -kDoubleTapTimeout;
-  int _downs = 0, _seen = 0; // pointer presses so far, and at the last tap
-
-  // A double-click opens once: its second click must not open what sits in the same spot of the opened folder. Only
-  // a tap with a new pointer press counts: taps can also arrive without one (the web's accessibility layer, on for
-  // screen readers), and comparing against an old press dropped every such tap.
-  void _tap(FileEntry e) {
-    final pressed = _downs != _seen;
-    _seen = _downs;
-    if (pressed && _down - _opened < kDoubleTapTimeout) return;
-    if (pressed) _opened = _down;
-    _open(e);
-  }
 
   void _open(FileEntry e) {
     if (e.dir) return _go(_Place(e.path, e.archive));
@@ -174,6 +184,7 @@ class _FilesViewState extends State<FilesView> {
       title: e.name,
       url: url,
       via: _api.server,
+      subtitles: await subtitlesOf(_api, e, _entries ?? []),
       source: {'server': _api.server.url, 'path': e.path, 'archive': ''}, // synced like any server file
     );
   }
@@ -218,95 +229,224 @@ class _FilesViewState extends State<FilesView> {
     );
   }
 
-  Future<void> _download(FileEntry e) async {
-    if (!Api.canDownload) {
-      // Web: the browser downloads through a signed link.
-      final u = await _api.signedUrl(e);
-      // dl=1: saved, not shown (the server shows files in a sandbox, where e.g. Chrome's PDF viewer won't open).
-      await launchUrl(u.replace(queryParameters: {...u.queryParameters, 'dl': '1'}), webOnlyWindowName: '_blank');
-      return;
-    }
-    PhoneDownloads.instance.start(_api.server, e);
-    _toast('Downloading ${e.name} to this phone');
-  }
-
   // Where the pointer last went down, so a menu opened by a plain tap appears there.
   Offset _lastTap = Offset.zero;
 
-  // Desktop-style context menu: right click, long press, the ⋮ button, or a tap on a file nothing else opens.
-  void _menu(FileEntry e, [Offset? at]) {
-    final inArchive = e.archive != null;
-    void go(String a) => _do(e, a);
-    showContextMenu(context, at ?? _lastTap, title: e.name, [
-      if (e.dir) MenuAction('Open', icon: Icons.folder_open, onTap: () => _open(e)),
-      if (e.isArchive) MenuAction('Show contents', icon: Icons.folder_zip_outlined, onTap: () => go('open')),
-      if (e.isVideo || e.isAudio) MenuAction('Play', icon: Icons.play_arrow, onTap: () => go('play')),
-      if (e.viewable) MenuAction('Open', icon: Icons.open_in_new, onTap: () => _view(e)),
-      if (!e.dir)
+  String _what(List<FileEntry> es) => es.length == 1 ? es.first.name : '${es.length} items';
+
+  // Desktop-style context menu for the selection: right click, long press, the ⋮ button, or a tap on a file nothing
+  // else opens.
+  Future<void> _menu(FileEntry e, [Offset? at]) async {
+    if (!_sel.has(e.path)) _sel.choose(e.path);
+    final es = _chosen, one = es.length == 1, media = e.isVideo || e.isAudio;
+    await showContextMenu(context, at ?? _lastTap, title: _what(es), [
+      if (one) ...[
+        if (e.dir) MenuAction('Open', icon: Icons.folder_open, shortcut: 'Enter', onTap: () => _open(e)),
+        if (e.isArchive)
+          MenuAction('Show contents', icon: Icons.folder_zip_outlined, shortcut: 'Enter', onTap: () => _open(e)),
+        if (media) MenuAction('Play', icon: Icons.play_arrow, shortcut: 'Enter', onTap: () => _play(e)),
+        if (e.viewable) MenuAction('Open', icon: Icons.open_in_new, shortcut: 'Enter', onTap: () => _view(e)),
+        if (e.isVideo && !_readOnly)
+          MenuAction(
+            'Find subtitles…',
+            icon: Icons.closed_caption_outlined,
+            onTap: () => findSubtitles(context, _api, e.path),
+          ),
+        if (media) MenuAction('Copy stream link', icon: Icons.link, onTap: () => copyStreamLink(context, _api, e)),
+      ],
+      if (es.every((e) => !e.dir))
         MenuAction(
           Api.canDownload ? 'Download to this phone' : 'Download',
           icon: Icons.download,
-          onTap: () => go('download'),
+          onTap: () {
+            for (final e in es) {
+              downloadFile(context, _api, e);
+            }
+          },
         ),
-      if (e.isVideo || e.isAudio) MenuAction('Copy stream link', icon: Icons.link, onTap: () => go('link')),
-      if (!inArchive) ...[
+      if (!_readOnly) ...[
         const MenuAction.divider(),
-        MenuAction('Rename…', icon: Icons.edit_outlined, onTap: () => go('rename')),
-        MenuAction('Move to…', icon: Icons.drive_file_move_outlined, onTap: () => go('move')),
-        MenuAction('Copy to…', icon: Icons.copy, onTap: () => go('copy')),
-        MenuAction('Copy to Google Drive', icon: Icons.add_to_drive, onTap: () => go('drive')),
+        MenuAction('Cut', icon: Icons.content_cut, shortcut: 'Ctrl+X', onTap: () => _take(cut: true)),
+        MenuAction('Copy', icon: Icons.copy, shortcut: 'Ctrl+C', onTap: () => _take(cut: false)),
+        MenuAction('Move to…', icon: Icons.drive_file_move_outlined, onTap: _moveTo),
+        if (one) MenuAction('Rename…', icon: Icons.edit_outlined, shortcut: 'F2', onTap: _rename),
+        MenuAction(
+          'Copy to Google Drive',
+          icon: Icons.add_to_drive,
+          onTap: () => _each(es, (e) => _api.toDrive(e.path), 'Copy to Drive queued (see Downloads)'),
+        ),
         const MenuAction.divider(),
-        MenuAction('Delete', icon: Icons.delete_outline, danger: true, onTap: () => go('delete')),
+        MenuAction('Delete', icon: Icons.delete_outline, danger: true, shortcut: 'Del', onTap: _delete),
       ],
     ]);
+    if (!isDesktop) _sel.clear(); // touch has no selection to keep
   }
 
-  Future<void> _do(FileEntry e, String a) async {
-    switch (a) {
-      case 'open':
-        _open(e);
-      case 'play':
-        await _play(e);
-      case 'download':
-        await _download(e);
-      case 'link':
-        try {
-          await Clipboard.setData(ClipboardData(text: (await _api.signedUrl(e)).toString()));
-          _toast('Link copied; it works without a token for 6 hours');
-        } catch (x) {
-          _toast(x.toString());
-        }
-      case 'rename':
-        final n = await _ask('Rename', e.name, 'Rename');
-        if (n != null && n.isNotEmpty && n != e.name) {
-          await _act(() => _api.move(e.path, _join(_parent(e.path), n)), 'Renamed');
-        }
-      case 'move' || 'copy':
-        if (!mounted) return;
-        final dest = await pickFolder(context, _api, a == 'move' ? 'Move here' : 'Copy here');
-        if (dest != null) {
-          final to = _join(dest, e.name);
-          await _act(
-            () => a == 'move' ? _api.move(e.path, to) : _api.copy(e.path, to),
-            a == 'move' ? 'Moved' : 'Copied',
-          );
-        }
-      case 'drive':
-        await _act(() => _api.toDrive(e.path), 'Copy to Drive queued (see Downloads)');
-      case 'delete':
-        if (!mounted) return;
-        final ok = await confirm(
-          context,
-          title: 'Delete ${e.name}?',
-          body: Text(
-            e.dir ? 'The folder and everything in it is deleted on the server.' : 'The file is deleted on the server.',
-          ),
-          action: 'Delete',
-          danger: true,
-        );
-        if (ok) await _act(() => _api.delete(e.path), 'Deleted');
+  void _emptyMenu(Offset at) => showContextMenu(context, at, [
+    if (!_readOnly) ...[
+      MenuAction('New folder…', icon: Icons.create_new_folder_outlined, onTap: _newFolder),
+      if (_canPaste) MenuAction('Paste', icon: Icons.content_paste, shortcut: 'Ctrl+V', onTap: _paste),
+      const MenuAction.divider(),
+    ],
+    MenuAction('Select all', icon: Icons.select_all, shortcut: 'Ctrl+A', onTap: _sel.all),
+    MenuAction('Refresh', icon: Icons.refresh, onTap: _load),
+  ]);
+
+  Future<void> _newFolder() async {
+    final n = await _ask('New folder', '', 'Create');
+    if (n != null && n.isNotEmpty) await _act(() => _api.mkdir(_join(_here.path, n)), 'Created');
+  }
+
+  Future<void> _rename() async {
+    if (_readOnly || _chosen.length != 1) return;
+    final e = _chosen.first, n = await _ask('Rename', e.name, 'Rename');
+    if (n != null && n.isNotEmpty && n != e.name) {
+      await _act(() => _api.move(e.path, _join(_parent(e.path), n)), 'Renamed');
     }
   }
+
+  Future<void> _delete() async {
+    final es = _chosen;
+    if (_readOnly || es.isEmpty) return;
+    final ok = await confirm(
+      context,
+      title: 'Delete ${_what(es)}?',
+      body: Text(
+        es.any((e) => e.dir)
+            ? 'Folders are deleted with everything in them, on the server.'
+            : es.length == 1
+            ? 'The file is deleted on the server.'
+            : 'The files are deleted on the server.',
+      ),
+      action: 'Delete',
+      danger: true,
+    );
+    if (ok) await _each(es, (e) => _api.delete(e.path), 'Deleted');
+  }
+
+  // ---- cut, copy, paste, move (menus, keys and dragging) ----
+
+  void _take({required bool cut}) {
+    if (_readOnly || _chosen.isEmpty) return;
+    _clip = _chosen;
+    _clipCut = cut;
+    _clipFrom = '${widget.server.url}|${widget.server.user}';
+    _toast('${_what(_clip)} ${cut ? 'cut' : 'copied'}. Paste in any folder.');
+  }
+
+  bool get _canPaste => !_readOnly && _clip.isNotEmpty && _clipFrom == '${widget.server.url}|${widget.server.user}';
+
+  Future<void> _paste() async {
+    if (!_canPaste) return;
+    final es = _clip;
+    if (_clipCut) {
+      _clip = [];
+      return _move(es, _here.path);
+    }
+    // Pasting next to the original makes "Film copy.mkv".
+    final taken = {for (final e in _entries ?? <FileEntry>[]) e.name};
+    String free(FileEntry e) {
+      final stem = e.dir ? e.name : stemOf(e.name), ext = e.name.substring(stem.length);
+      var n = e.name;
+      for (var i = 1; taken.contains(n); i++) {
+        n = '$stem copy${i > 1 ? ' $i' : ''}$ext';
+      }
+      taken.add(n);
+      return n;
+    }
+
+    final to = _here.path;
+    await _each(es, (e) async {
+      if (_inside(to, e)) throw 'a folder can\'t be copied into itself';
+      await _api.copy(e.path, _join(to, free(e)));
+    }, 'Copied');
+  }
+
+  bool _inside(String folder, FileEntry e) => folder == e.path || folder.startsWith('${e.path}/');
+
+  Future<void> _move(List<FileEntry> es, String to) async {
+    es = es.where((e) => _parent(e.path) != to).toList(); // already there
+    if (es.isEmpty) return;
+    await _each(es, (e) async {
+      if (_inside(to, e)) throw 'a folder can\'t be moved into itself';
+      await _api.move(e.path, _join(to, e.name));
+    }, 'Moved');
+  }
+
+  Future<void> _moveTo() async {
+    final es = _chosen, to = await pickFolder(context, _api, 'Move here');
+    if (to != null) await _move(es, to);
+  }
+
+  /// A folder that takes what is dragged onto it.
+  Widget _dropInto(String path, Widget child) => DragTarget<String>(
+    onWillAcceptWithDetails: (_) => !_readOnly && !_chosen.any((e) => _inside(path, e)),
+    onAcceptWithDetails: (_) => _move(_chosen, path),
+    builder: (context, over, _) => DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: over.isEmpty ? null : Border.all(color: Theme.of(context).colorScheme.primary, width: 2),
+      ),
+      child: child,
+    ),
+  );
+
+  // ---- subtitle files dropped from the computer ----
+
+  // The entry shown at a point of the screen (its tile carries it as metadata).
+  FileEntry? _entryAt(Offset at) {
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(hit, at, View.of(context).viewId);
+    for (final h in hit.path) {
+      if (h.target case RenderMetaData(metaData: final FileEntry e)) return e;
+    }
+    return null;
+  }
+
+  String _dropLabel(Offset at) {
+    if (_readOnly) return 'Nothing can be added inside an archive';
+    final e = _entryAt(at);
+    return e != null && e.isVideo ? 'Add as subtitles of ${e.name}' : 'Drop subtitle files here';
+  }
+
+  Future<void> _dropped(List<(String, Uint8List)> files, Offset at) async {
+    if (_readOnly) return;
+    if (files.isEmpty) return _toast('Only subtitle files can be added here. Drop .torrent files on Downloads.');
+    final videos = (_entries ?? []).where((e) => e.isVideo).toList();
+    final on = _entryAt(at), dir = _here.path;
+    final done = <String>[];
+    for (final (name, data) in files) {
+      var video = on != null && on.isVideo ? on : videos.where((v) => subtitleTag(name, v.name) != null).firstOrNull;
+      if (video == null && videos.isNotEmpty) {
+        if (!mounted) return;
+        video = await _whichVideo(name, videos);
+        if (video == null) continue; // cancelled
+      }
+      try {
+        done.add(await uploadSubtitle(_api, name, data, video: video?.path, dir: dir));
+      } catch (e) {
+        _toast('$name: $e');
+      }
+    }
+    if (done.isEmpty) return;
+    _toast('Saved ${done.length == 1 ? done.first.split('/').last : '${done.length} subtitle files'}');
+    Api.filesChanged.value++;
+  }
+
+  Future<FileEntry?> _whichVideo(String name, List<FileEntry> videos) => showDialog<FileEntry>(
+    context: context,
+    builder: (d) => SimpleDialog(
+      title: Text('Which video is $name for?', style: Theme.of(d).textTheme.titleMedium),
+      children: [
+        for (final v in videos)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, v),
+            child: Text(v.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+    ),
+  );
 
   // Badges from the job list: still downloading, or copied to a cloud. Keyed by server path.
   Map<String, FileStatus> _status = {};
@@ -348,18 +488,22 @@ class _FilesViewState extends State<FilesView> {
         children: [
           for (final (label, i) in parts) ...[
             if (i > 0) Icon(Icons.chevron_right, size: 18, color: cs.outline),
-            ActionChip(
-              label: Text(label),
-              avatar: i == 0 ? const Icon(Icons.home_outlined, size: 18) : null,
-              backgroundColor: i == parts.length - 1 ? cs.secondaryContainer : null,
-              side: BorderSide.none,
-              onPressed: i == parts.length - 1
-                  ? null
-                  : () {
-                      _stack.removeRange(i + 1, _stack.length);
-                      _entries = null;
-                      _load();
-                    },
+            _dropInto(
+              _stack[i].archive == null ? _stack[i].path : '',
+              ActionChip(
+                label: Text(label),
+                avatar: i == 0 ? const Icon(Icons.home_outlined, size: 18) : null,
+                backgroundColor: i == parts.length - 1 ? cs.secondaryContainer : null,
+                side: BorderSide.none,
+                onPressed: i == parts.length - 1
+                    ? null
+                    : () {
+                        _sel.clear();
+                        _stack.removeRange(i + 1, _stack.length);
+                        _entries = null;
+                        _load();
+                      },
+              ),
             ),
           ],
         ],
@@ -367,60 +511,49 @@ class _FilesViewState extends State<FilesView> {
     );
   }
 
-  Widget _gridTile(FileEntry e) => Listener(
-    onPointerDown: (p) {
-      _down = p.timeStamp;
-      _downs++;
-    },
-    child: ContextMenuArea(
-      onMenu: (at) => _menu(e, at),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTapDown: (d) => _lastTap = d.globalPosition,
-        onTap: () => _tap(e),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
-          child: Column(
-            children: [
-              EntryIcon(entry: e, size: 64, status: _status[e.path]),
-              const SizedBox(height: 6),
-              Text(
-                e.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
+  Widget _tile(FileEntry e, Widget look) {
+    final tile = MetaData(
+      metaData: e,
+      child: Listener(
+        onPointerDown: (p) => _lastTap = p.position,
+        child: SelectTile(
+          key: ValueKey(e.path),
+          selection: _sel,
+          id: e.path,
+          onOpen: () => _open(e),
+          onMenu: (at) => _menu(e, at),
+          dragLabel: _readOnly ? null : () => _what(_chosen),
+          child: look,
         ),
       ),
+    );
+    return e.dir && !_readOnly ? _dropInto(e.path, tile) : tile;
+  }
+
+  Widget _gridTile(FileEntry e) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+    child: Column(
+      children: [
+        EntryIcon(entry: e, size: 64, status: _status[e.path]),
+        const SizedBox(height: 6),
+        Text(
+          e.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
     ),
   );
 
-  Widget _listTile(FileEntry e) => Listener(
-    onPointerDown: (p) {
-      _down = p.timeStamp;
-      _downs++;
-    },
-    child: ContextMenuArea(
-      onMenu: (at) => _menu(e, at),
-      child: InkWell(
-        onTapDown: (d) => _lastTap = d.globalPosition,
-        onTap: () => _tap(e),
-        child: ListTile(
-          leading: EntryIcon(entry: e, size: 40, status: _status[e.path]),
-          title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: e.dir ? null : Text(fmtBytes(e.size)),
-          trailing: Builder(
-            builder: (b) => IconButton(
-              icon: const Icon(Icons.more_vert),
-              tooltip: 'Actions',
-              onPressed: () => _menu(e, anchorOf(b)),
-            ),
-          ),
-        ),
-      ),
+  Widget _listTile(FileEntry e) => ListTile(
+    leading: EntryIcon(entry: e, size: 40, status: _status[e.path]),
+    title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+    subtitle: e.dir ? null : Text(fmtBytes(e.size)),
+    trailing: Builder(
+      builder: (b) =>
+          IconButton(icon: const Icon(Icons.more_vert), tooltip: 'Actions', onPressed: () => _menu(e, anchorOf(b))),
     ),
   );
 
@@ -429,6 +562,7 @@ class _FilesViewState extends State<FilesView> {
     final h = _here;
     final s = AppSettings.instance;
     final es = _entries;
+    _sel.show([for (final e in es ?? <FileEntry>[]) e.path]);
     final note = _error.isNotEmpty && (es?.isNotEmpty ?? false)
         ? 'Showing the saved list: $_error'
         : h.archive != null
@@ -453,22 +587,27 @@ class _FilesViewState extends State<FilesView> {
         ],
       );
     } else if (s.filesGrid) {
-      body = GridView.builder(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 116,
-          mainAxisExtent: 124,
-          crossAxisSpacing: 4,
-          mainAxisSpacing: 4,
-        ),
-        itemCount: es.length,
-        itemBuilder: (_, i) => _gridTile(es[i]),
+      body = LayoutBuilder(
+        builder: (_, box) {
+          _columns = ((box.maxWidth - 24) / 120).ceil(); // as the delegate below counts them
+          return GridView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 116,
+              mainAxisExtent: 124,
+              crossAxisSpacing: 4,
+              mainAxisSpacing: 4,
+            ),
+            itemCount: es.length,
+            itemBuilder: (_, i) => _tile(es[i], _gridTile(es[i])),
+          );
+        },
       );
     } else {
       body = ListView.builder(
         padding: const EdgeInsets.only(bottom: 24),
         itemCount: es.length,
-        itemBuilder: (_, i) => _listTile(es[i]),
+        itemBuilder: (_, i) => _tile(es[i], _listTile(es[i])),
       );
     }
     return PopScope(
@@ -485,10 +624,7 @@ class _FilesViewState extends State<FilesView> {
                   IconButton(
                     icon: const Icon(Icons.create_new_folder_outlined),
                     tooltip: 'New folder',
-                    onPressed: () async {
-                      final n = await _ask('New folder', '', 'Create');
-                      if (n != null && n.isNotEmpty) await _act(() => _api.mkdir(_join(h.path, n)), 'Created');
-                    },
+                    onPressed: _newFolder,
                   ),
                 IconButton(
                   icon: Icon(s.filesGrid ? Icons.view_list_outlined : Icons.grid_view),
@@ -507,7 +643,27 @@ class _FilesViewState extends State<FilesView> {
               ),
             ),
           Expanded(
-            child: RefreshIndicator(onRefresh: _load, child: body),
+            child: FileDrop(
+              extensions: FileEntry.subtitleExts,
+              label: _dropLabel,
+              onDrop: _dropped,
+              child: SelectArea(
+                selection: _sel,
+                columns: () => s.filesGrid ? _columns : 1,
+                onOpen: (path) => _open(_entry(path)),
+                onMenu: _emptyMenu,
+                shortcuts: {
+                  ctrl(LogicalKeyboardKey.keyX): () => _take(cut: true),
+                  ctrl(LogicalKeyboardKey.keyC): () => _take(cut: false),
+                  ctrl(LogicalKeyboardKey.keyV): _paste,
+                  const SingleActivator(LogicalKeyboardKey.delete): _delete,
+                  const SingleActivator(LogicalKeyboardKey.f2): _rename,
+                  const SingleActivator(LogicalKeyboardKey.backspace): _up,
+                  const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _up,
+                },
+                child: RefreshIndicator(onRefresh: _load, child: body),
+              ),
+            ),
           ),
         ],
       ),
@@ -515,9 +671,15 @@ class _FilesViewState extends State<FilesView> {
   }
 }
 
-/// Lets the user pick a server folder (for move and copy). Returns its path, or null.
-Future<String?> pickFolder(BuildContext context, Api api, String action) {
-  var dir = '/';
+/// Lets the user pick a server folder (for move), or with [file] a file it accepts. Returns its path, or null.
+Future<String?> pickFolder(
+  BuildContext context,
+  Api api,
+  String action, {
+  bool Function(FileEntry e)? file,
+  String start = '/',
+}) {
+  var dir = start;
   return showDialog<String>(
     context: context,
     builder: (d) => StatefulBuilder(
@@ -549,6 +711,13 @@ Future<String?> pickFolder(BuildContext context, Api api, String action) {
                       title: Text(e.name),
                       onTap: () => set(() => dir = e.path),
                     ),
+                  if (file != null)
+                    for (final e in snap.data!.where(file))
+                      ListTile(
+                        leading: const Icon(Icons.insert_drive_file_outlined),
+                        title: Text(e.name),
+                        onTap: () => Navigator.pop(d, e.path),
+                      ),
                 ],
               );
             },
@@ -556,7 +725,7 @@ Future<String?> pickFolder(BuildContext context, Api api, String action) {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(d, dir), child: Text(action)),
+          if (file == null) FilledButton(onPressed: () => Navigator.pop(d, dir), child: Text(action)),
         ],
       ),
     ),

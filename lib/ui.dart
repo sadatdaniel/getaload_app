@@ -1,6 +1,9 @@
 // Shared desktop-style UI: context menus (macOS/GNOME/Windows-like), GNOME-style settings groups, dialogs.
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// One row of a context menu. [checked] draws a check mark (for choices such as download mode).
 class MenuAction {
@@ -8,8 +11,17 @@ class MenuAction {
   final IconData? icon;
   final VoidCallback? onTap;
   final bool danger, checked, divider;
-  const MenuAction(this.label, {this.icon, this.onTap, this.danger = false, this.checked = false}) : divider = false;
-  const MenuAction.divider() : label = '', icon = null, onTap = null, danger = false, checked = false, divider = true;
+  final String? shortcut; // the key that does the same, shown at the right on computers
+  const MenuAction(this.label, {this.icon, this.onTap, this.danger = false, this.checked = false, this.shortcut})
+    : divider = false;
+  const MenuAction.divider()
+    : label = '',
+      icon = null,
+      onTap = null,
+      danger = false,
+      checked = false,
+      shortcut = null,
+      divider = true;
 }
 
 /// Opens a compact desktop-style context menu at [at] (global position): right click, long press or a ⋮ button.
@@ -17,6 +29,14 @@ Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> i
   final cs = Theme.of(context).colorScheme;
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   final pos = RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size);
+  // The menu's backdrop swallows the click that closes it. A right click elsewhere should open that item's menu, as on
+  // any desktop, so it is noted here and sent again once this menu is gone.
+  Offset? again;
+  void watch(PointerEvent e) {
+    if (e is PointerDownEvent) again = e.buttons == kSecondaryButton ? e.position : null;
+  }
+
+  GestureBinding.instance.pointerRouter.addGlobalRoute(watch);
   final chosen = await showMenu<int>(
     context: context,
     position: pos,
@@ -63,13 +83,28 @@ Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> i
                 Expanded(
                   child: Text(a.label, style: TextStyle(fontSize: 13.5, color: a.danger ? cs.error : cs.onSurface)),
                 ),
+                if (a.shortcut != null && isDesktop)
+                  Text(a.shortcut!, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
               ],
             ),
           ),
     ],
   );
-  if (chosen != null) items[chosen].onTap?.call();
+  GestureBinding.instance.pointerRouter.removeGlobalRoute(watch);
+  if (chosen != null) return items[chosen].onTap?.call();
+  final at2 = again;
+  if (at2 == null) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    for (final e in [
+      PointerDownEvent(pointer: _resent, position: at2, kind: PointerDeviceKind.mouse, buttons: kSecondaryButton),
+      PointerUpEvent(pointer: _resent, position: at2, kind: PointerDeviceKind.mouse),
+    ]) {
+      GestureBinding.instance.handlePointerEvent(e);
+    }
+  });
 }
+
+const _resent = 1 << 30; // a pointer id no real pointer reaches
 
 /// Where a ⋮ button sits, so its menu opens next to it.
 Offset anchorOf(BuildContext context) {
@@ -87,8 +122,12 @@ class ContextMenuArea extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onSecondaryTapDown: (d) => onMenu(d.globalPosition),
-    onLongPressStart: (d) => onMenu(d.globalPosition),
-    child: child,
+    child: GestureDetector(
+      // Not for the mouse: holding its button is the start of a drag.
+      supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus},
+      onLongPressStart: (d) => onMenu(d.globalPosition),
+      child: child,
+    ),
   );
 }
 
@@ -263,6 +302,36 @@ class Choice<T> extends StatelessWidget {
   );
 }
 
+/// A centered popup with a title and a close button (not an Android-style bottom sheet), on phones and big
+/// screens alike.
+Future<void> showPopup(BuildContext context, String title, WidgetBuilder content) => showDialog(
+  context: context,
+  builder: (c) => Dialog(
+    insetPadding: const EdgeInsets.all(24),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(title, style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                ),
+                IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close), tooltip: 'Close'),
+              ],
+            ),
+          ),
+          Flexible(child: content(c)),
+        ],
+      ),
+    ),
+  ),
+);
+
 /// A centered confirmation dialog (instead of a bottom sheet). Returns true when the action is chosen.
 Future<bool> confirm(
   BuildContext context, {
@@ -324,3 +393,92 @@ class FieldWithButton extends StatelessWidget {
 /// Android or iOS: phone-only features (screen rotation, downloads to the phone) are hidden on the web and on desktops.
 final isPhone =
     !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+/// A computer (also its browser), as opposed to a phone or tablet: mouse and keyboard first.
+final isDesktop = const {
+  TargetPlatform.windows,
+  TargetPlatform.linux,
+  TargetPlatform.macOS,
+}.contains(defaultTargetPlatform);
+
+/// Ctrl+key, or Cmd+key on a Mac.
+SingleActivator ctrl(LogicalKeyboardKey key) {
+  final mac = defaultTargetPlatform == TargetPlatform.macOS;
+  return SingleActivator(key, control: !mac, meta: mac);
+}
+
+/// Files dropped from the computer onto [child]. Only those with one of [extensions] are read and handed over (none:
+/// an empty list). Ignores drops while its tab is hidden or something is open above it. [label] says what a drop
+/// at that point does.
+class FileDrop extends StatefulWidget {
+  final Widget child;
+  final Set<String> extensions;
+  final String Function(Offset at) label;
+  final void Function(List<(String, Uint8List)> files, Offset at) onDrop;
+  const FileDrop({super.key, required this.child, required this.extensions, required this.label, required this.onDrop});
+  @override
+  State<FileDrop> createState() => _FileDropState();
+}
+
+class _FileDropState extends State<FileDrop> {
+  Offset? _over;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return DropTarget(
+      enable: Visibility.of(context) && (ModalRoute.of(context)?.isCurrent ?? true),
+      onDragEntered: (d) => setState(() => _over = d.globalPosition),
+      onDragUpdated: (d) => setState(() => _over = d.globalPosition),
+      onDragExited: (_) => setState(() => _over = null),
+      onDragDone: (d) async {
+        final files = <(String, Uint8List)>[];
+        try {
+          for (final f in d.files) {
+            if (widget.extensions.contains(f.name.split('.').last.toLowerCase())) {
+              files.add((f.name, await f.readAsBytes()));
+            }
+          }
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('The file could not be read: $e')));
+          }
+          return;
+        }
+        if (mounted) widget.onDrop(files, d.globalPosition);
+      },
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          widget.child,
+          if (_over case final at?)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.all(8),
+                  alignment: Alignment.bottomCenter,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: cs.primary.withValues(alpha: 0.08),
+                    border: Border.all(color: cs.primary, width: 2),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Material(
+                    color: cs.primary,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      child: Text(
+                        widget.label(at),
+                        style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

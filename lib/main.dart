@@ -13,7 +13,9 @@ import 'phone.dart';
 import 'servers.dart';
 import 'settings.dart';
 import 'settings_screen.dart';
+import 'shared.dart';
 import 'ui.dart';
+import 'updates.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +25,7 @@ void main() async {
   await AppSettings.instance.load();
   final servers = Servers();
   await servers.load();
+  await listenForShared();
   runApp(App(servers: servers));
 }
 
@@ -43,8 +46,13 @@ class App extends StatelessWidget {
         themeMode: {'dark': ThemeMode.dark, 'system': ThemeMode.system}[s.theme] ?? ThemeMode.light,
         home: ListenableBuilder(
           listenable: servers,
-          builder: (_, _) =>
-              servers.current == null ? AddServerScreen(servers: servers, first: true) : Home(servers: servers),
+          builder: (_, _) => servers.current == null
+              ? AddServerScreen(servers: servers, first: true)
+              : UpdateGate(
+                  key: ValueKey(servers.current!.url),
+                  server: servers.current!,
+                  child: Home(servers: servers),
+                ),
         ),
       ),
     );
@@ -201,17 +209,26 @@ class _HomeState extends State<Home> {
   }
 
   void _onAddons() => mounted ? setState(() {}) : null;
+  // The Downloads page takes it; show that page.
+  void _onShared() {
+    if (shared.value == null || !mounted) return;
+    Navigator.popUntil(context, (r) => r.isFirst);
+    setState(() => _tab = 0);
+  }
+
   int _tab = 0;
 
   @override
   void initState() {
     super.initState();
     addonsEnabled.addListener(_onAddons);
+    shared.addListener(_onShared);
   }
 
   @override
   void dispose() {
     addonsEnabled.removeListener(_onAddons);
+    shared.removeListener(_onShared);
     super.dispose();
   }
 

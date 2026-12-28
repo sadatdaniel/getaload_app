@@ -10,6 +10,7 @@ import 'api.dart';
 import 'jobs.dart' show fmtBytes;
 import 'media.dart';
 import 'launch.dart';
+import 'ui.dart';
 
 class PhoneDownload {
   final String name;
@@ -158,6 +159,14 @@ class _PhoneViewState extends State<PhoneView> {
               icon: const Icon(Icons.delete_outline),
               tooltip: 'Delete from this phone',
               onPressed: () async {
+                final ok = await confirm(
+                  context,
+                  title: 'Delete ${name(f)}?',
+                  body: const Text('It is deleted from this phone. The file on the server stays.'),
+                  action: 'Delete',
+                  danger: true,
+                );
+                if (!ok) return;
                 await f.delete();
                 _list();
               },

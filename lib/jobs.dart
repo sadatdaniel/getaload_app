@@ -2,12 +2,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'add.dart';
 import 'api.dart';
 import 'settings.dart';
 import 'launch.dart';
 import 'media.dart';
+import 'peers.dart';
+import 'select.dart';
 import 'ui.dart';
 
 class JobsView extends StatefulWidget {
@@ -40,6 +43,7 @@ class _JobsViewState extends State<JobsView> {
     _sub?.cancel();
     _retry?.cancel();
     _refresh?.cancel();
+    _keys.dispose();
     _api.close();
     super.dispose();
   }
@@ -142,19 +146,23 @@ class _JobsViewState extends State<JobsView> {
   Future<void> _remove(Map<String, dynamic> j) async {
     // Unfinished: the partial data is useless on its own, so deleting it is the default (like qBittorrent).
     final st = j['state'];
-    var files = st != 'done' && st != 'seeding';
+    // A copy to Drive has no files of its own, only the original it uploads: that always stays.
+    final copy = j['kind'] == 'copy';
+    var files = !copy && st != 'done' && st != 'seeding';
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
-          title: const Text('Remove download?'),
-          content: CheckboxListTile(
-            value: files,
-            onChanged: (v) => set(() => files = v ?? false),
-            title: const Text('Also delete its files on the server'),
-            subtitle: const Text('Unfinished downloads: the partial data cannot be resumed once removed.'),
-            contentPadding: EdgeInsets.zero,
-          ),
+          title: Text(copy ? 'Remove this copy?' : 'Remove download?'),
+          content: copy
+              ? const Text('The upload stops. Your file on the server stays.')
+              : CheckboxListTile(
+                  value: files,
+                  onChanged: (v) => set(() => files = v ?? false),
+                  title: const Text('Also delete its files on the server'),
+                  subtitle: const Text('Unfinished downloads: the partial data cannot be resumed once removed.'),
+                  contentPadding: EdgeInsets.zero,
+                ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
@@ -167,6 +175,7 @@ class _JobsViewState extends State<JobsView> {
 
   // The only way to put something on the server: queue a download (see add.dart). No uploads.
   final _panel = GlobalKey<AddPanelState>();
+  final _keys = FocusNode(debugLabel: 'downloads');
 
   @override
   Widget build(BuildContext context) {
@@ -198,16 +207,23 @@ class _JobsViewState extends State<JobsView> {
     } else {
       items = [for (final j in _jobs!) _tile(j)];
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: TorrentDropTarget(
-        panel: _panel,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            AddPanel(key: _panel, api: _api, onAdded: _load),
-            ...items,
-          ],
+    return Keys(
+      focus: _keys,
+      // Pasting anywhere on the page fills the link field, like a paste into it.
+      bindings: {ctrl(LogicalKeyboardKey.keyV): () => _panel.currentState?.paste()},
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: FileDrop(
+          extensions: const {'torrent'},
+          label: (_) => 'Drop .torrent files to download them',
+          onDrop: (files, _) => _panel.currentState?.addTorrents(files),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              AddPanel(key: _panel, api: _api, onAdded: _load),
+              ...items,
+            ],
+          ),
         ),
       ),
     );
@@ -356,6 +372,8 @@ class _JobsViewState extends State<JobsView> {
       ],
       if (j['kind'] == 'torrent' && state != 'queued') ...[
         const MenuAction.divider(),
+        if (_live.containsKey(id))
+          MenuAction('Peers', icon: Icons.groups_outlined, onTap: () => showPeers(context, _api, id)),
         MenuAction(
           'Verify data',
           icon: Icons.fact_check_outlined,

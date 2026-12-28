@@ -78,11 +78,12 @@ Future<void> installRelease(AppRelease rel, void Function(int done, int total) p
     final total = resp.contentLength ?? 0;
     var done = 0;
     final sink = file.openWrite();
-    await for (final chunk in resp.stream) {
-      sink.add(chunk);
-      done += chunk.length;
-      progress(done, total);
-    }
+    await sink.addStream(
+      resp.stream.map((chunk) {
+        progress(done += chunk.length, total);
+        return chunk;
+      }),
+    );
     await sink.close();
   } finally {
     client.close();

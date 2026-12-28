@@ -41,6 +41,7 @@ class _ServerScreenState extends State<ServerScreen> {
     _checkUpdate();
     _loadLeftovers();
     _loadAddons();
+    _loadSubtitles();
   }
 
   @override
@@ -243,6 +244,15 @@ class _ServerScreenState extends State<ServerScreen> {
 
   // The server verifies the signed release, swaps it in and restarts; a version that does not start is rolled
   // back by itself. Here we wait until it answers with the new version.
+  Future<void> _setAuto(bool on) async {
+    try {
+      await _admin.call('PUT', '/v1/update/auto', {'auto': on});
+      if (mounted) setState(() => _update = {...?_update, 'auto': on});
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
   Future<void> _applyUpdate() async {
     final latest = _update?['latest'] ?? '';
     final notes = (_update?['notes'] ?? '').toString().trim();
@@ -299,6 +309,24 @@ class _ServerScreenState extends State<ServerScreen> {
       setState(() => _addons = a);
       addonsEnabled.value = a['enabled'] == true;
     } catch (_) {} // older server: no add-on support
+  }
+
+  bool? _subtitles; // whether people can search for subtitles on this server; null: not known (or an older server)
+
+  Future<void> _loadSubtitles() async {
+    try {
+      final on = (await _api.call('GET', '/v1/subtitles/settings'))['search'] as bool;
+      if (mounted) setState(() => _subtitles = on);
+    } catch (_) {}
+  }
+
+  Future<void> _setSubtitles(bool on) async {
+    try {
+      await _admin.call('PUT', '/v1/subtitles/settings', {'search': on});
+    } catch (e) {
+      _toast(e.toString());
+    }
+    _loadSubtitles();
   }
 
   Future<void> _setAddons(bool on) async {
@@ -498,6 +526,18 @@ class _ServerScreenState extends State<ServerScreen> {
             title: 'Server',
             children: [
               SettingsRow(title: 'Name', subtitle: s.name, onTap: _rename),
+              if (admin && _update?['auto'] != null)
+                SettingsRow(
+                  title: 'Update automatically',
+                  subtitle: 'Installs new versions when the web client opens and nothing is downloading or playing.',
+                  trailing: Switch(value: _update!['auto'] == true, onChanged: _setAuto),
+                ),
+              if (admin && _subtitles != null)
+                SettingsRow(
+                  title: 'Subtitle search',
+                  subtitle: 'The server asks Cinemeta and OpenSubtitles when someone searches.',
+                  trailing: Switch(value: _subtitles!, onChanged: _setSubtitles),
+                ),
               SettingsRow(
                 title: 'Address',
                 trailing: SelectableText(s.url, style: mono),

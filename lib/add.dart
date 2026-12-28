@@ -2,13 +2,13 @@
 // Torrents get an options dialog (stream, unpack, Drive, seeding) with "Don't ask again".
 import 'dart:convert';
 
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'settings.dart';
+import 'shared.dart';
 import 'ui.dart';
 import 'video_options.dart';
 
@@ -63,7 +63,27 @@ class AddPanelState extends State<AddPanel> {
   bool _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    shared.addListener(_shared);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _shared());
+  }
+
+  // Something another app handed over: links go into the box, a .torrent opens its options.
+  void _shared() {
+    final s = shared.value;
+    if (s == null || !mounted) return;
+    shared.value = null;
+    if (s.torrent case final t?) {
+      addTorrents([t], ask: true);
+    } else {
+      _link.text = s.links;
+    }
+  }
+
+  @override
   void dispose() {
+    shared.removeListener(_shared);
     _link.dispose();
     super.dispose();
   }
@@ -72,7 +92,7 @@ class AddPanelState extends State<AddPanel> {
 
   // Reads the clipboard only when asked (a background check shows "pasted from clipboard" notices on phones and
   // asks for permission in some browsers). Keeps the links in it; other text is left out.
-  Future<void> _paste() async {
+  Future<void> paste() async {
     String text;
     try {
       text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
@@ -141,8 +161,8 @@ class AddPanelState extends State<AddPanel> {
     _link.clear();
   }
 
-  /// Entry point for torrents from the picker, a drop, or the share sheet later.
-  Future<void> addTorrents(List<(String, Uint8List)> files) async {
+  /// Entry point for torrents from the picker, a drop or another app. [ask] always shows the options first.
+  Future<void> addTorrents(List<(String, Uint8List)> files, {bool ask = false}) async {
     final ts = files.where((f) => f.$1.toLowerCase().endsWith('.torrent') && f.$2.isNotEmpty).toList();
     if (ts.isEmpty) {
       _toast('Only .torrent files can be added here. Links go in the box above.');
@@ -150,7 +170,7 @@ class AddPanelState extends State<AddPanel> {
     }
     final s = AppSettings.instance;
     var opts = AddOptions.fromJson(s.torrentDefaults);
-    if (s.torrentAsk) {
+    if (s.torrentAsk || ask) {
       final picked = await showDialog<AddOptions>(
         context: context,
         builder: (_) => _TorrentDialog(names: [for (final t in ts) t.$1], initial: opts),
@@ -200,7 +220,7 @@ class AddPanelState extends State<AddPanel> {
                 onSubmitted: (_) => _addLinks(),
               ),
               before: OutlinedButton.icon(
-                onPressed: _busy ? null : _paste,
+                onPressed: _busy ? null : paste,
                 icon: const Icon(Icons.content_paste),
                 label: const Text('Paste link'),
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
@@ -379,57 +399,6 @@ class _TorrentDialogState extends State<_TorrentDialog> {
           child: Text(n == 1 ? 'Download' : 'Download all ($n)'),
         ),
       ],
-    );
-  }
-}
-
-/// Wraps a screen so .torrent files dropped anywhere on it are added (web and desktop).
-class TorrentDropTarget extends StatefulWidget {
-  final Widget child;
-  final GlobalKey<AddPanelState> panel;
-  const TorrentDropTarget({super.key, required this.child, required this.panel});
-  @override
-  State<TorrentDropTarget> createState() => _TorrentDropTargetState();
-}
-
-class _TorrentDropTargetState extends State<TorrentDropTarget> {
-  bool _over = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return DropTarget(
-      onDragEntered: (_) => setState(() => _over = true),
-      onDragExited: (_) => setState(() => _over = false),
-      onDragDone: (d) async {
-        setState(() => _over = false);
-        final files = [for (final f in d.files) (f.name, await f.readAsBytes())];
-        await widget.panel.currentState?.addTorrents(files);
-      },
-      child: Stack(
-        children: [
-          widget.child,
-          if (_over)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Container(
-                  margin: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.08),
-                    border: Border.all(color: cs.primary, width: 2),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'Drop to add',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(color: cs.primary),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }
