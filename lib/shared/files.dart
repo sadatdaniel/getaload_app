@@ -1,5 +1,6 @@
 // File manager for one server: browse folders and archives, rename, move, copy, delete, copy to Drive,
 // download to the phone, share a link.
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -13,14 +14,15 @@ import 'media.dart';
 import 'launch.dart';
 import 'select.dart';
 import '../core/settings.dart';
+import '../state/place.dart';
 import 'subtitles.dart';
 import 'ui.dart';
 import 'viewer.dart' deferred as viewer;
 
 class FilesView extends StatefulWidget {
   final Server server;
-  final ValueChanged<VoidCallback?> onUp; // tells Home how Back goes a folder up; null at the top
-  const FilesView({super.key, required this.server, required this.onUp});
+  final Place place; // which folder is open
+  const FilesView({super.key, required this.server, required this.place});
   @override
   State<FilesView> createState() => _FilesViewState();
 }
@@ -30,6 +32,31 @@ class _Place {
   final String path; // server path, or the folder inside the archive ('.' = its root)
   final String? archive;
   const _Place(this.path, [this.archive]);
+
+  static List<String> _split(String p) => p.split('/').where((s) => s.isNotEmpty && s != '.').toList();
+
+  /// Its address: files / Series / Season 1, or files / Backup / photos.zip / ! / 2026.
+  List<String> get address => [
+    'files',
+    if (archive case final a?) ...[..._split(a), Place.inArchive],
+    ..._split(path),
+  ];
+
+  /// The way from the top folder to an address (without "files").
+  static List<_Place> way(List<String> at) {
+    final way = [const _Place('/')];
+    for (final name in at) {
+      final _Place(:path, :archive) = way.last;
+      if (archive != null) {
+        way.add(_Place(path == '.' ? name : '$path/$name', archive));
+      } else if (name == Place.inArchive && FileEntry(name: path, path: path).isArchive) {
+        way.last = _Place('.', path);
+      } else {
+        way.add(_Place(path == '/' ? '/$name' : '$path/$name'));
+      }
+    }
+    return way;
+  }
 }
 
 class _FilesViewState extends State<FilesView> {
@@ -37,7 +64,7 @@ class _FilesViewState extends State<FilesView> {
   // never waits for the network. Lives as long as the app process.
   static final _cache = <String, List<FileEntry>>{};
   late final Api _api = Api(widget.server);
-  var _stack = [const _Place('/')];
+  late List<_Place> _stack = _Place.way(widget.place.inside('files'));
   List<FileEntry>? _entries;
   String _error = '';
   String _free = '';
@@ -57,7 +84,7 @@ class _FilesViewState extends State<FilesView> {
   @override
   void initState() {
     super.initState();
-    widget.onUp(null);
+    widget.place.addListener(_moved);
     _load();
     Api.filesChanged.addListener(_load); // downloads finishing, files changed elsewhere
   }
@@ -65,6 +92,7 @@ class _FilesViewState extends State<FilesView> {
   @override
   void dispose() {
     Api.filesChanged.removeListener(_load);
+    widget.place.removeListener(_moved);
     _sel.dispose();
     _api.close();
     super.dispose();
@@ -106,13 +134,15 @@ class _FilesViewState extends State<FilesView> {
     }
   }
 
-  void _go(_Place p) => _show([..._stack, p]);
-  void _up() => _stack.length > 1 ? _show(_stack.sublist(0, _stack.length - 1)) : null;
+  void _go(_Place p) => widget.place.go(p.address);
+  void _up() => _stack.length > 1 ? _go(_stack[_stack.length - 2]) : null;
 
-  void _show(List<_Place> path) {
+  // The place changed: by a tap here, or by Back, Forward or an address.
+  void _moved() {
+    final at = widget.place.inside('files');
+    if (listEquals(at, _here.address.sublist(1))) return;
     _sel.clear();
-    _stack = path;
-    widget.onUp(path.length > 1 ? _up : null);
+    _stack = _Place.way(at);
     _entries = null;
     _load();
   }
@@ -518,7 +548,7 @@ class _FilesViewState extends State<FilesView> {
                     ),
                     avatar: i == 0 ? const Icon(Icons.home_outlined, size: 18) : null,
                     side: BorderSide.none,
-                    onPressed: i == parts.length - 1 ? _load : () => _show(_stack.sublist(0, i + 1)),
+                    onPressed: i == parts.length - 1 ? _load : () => _go(_stack[i]),
                   ),
                 ),
               ],

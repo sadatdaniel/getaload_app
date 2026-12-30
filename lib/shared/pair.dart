@@ -288,9 +288,11 @@ class _AddServerScreenState extends State<AddServerScreen> {
     const SizedBox(height: 12),
     FilledButton(onPressed: _busy ? null : _signIn, child: Text(_users.isEmpty ? 'Connect' : 'Sign in')),
     const SizedBox(height: 4),
-    TextButton(onPressed: _busy ? null : () => setState(() => _target = null), child: const Text('Another server')),
+    // The web client belongs to the server it came from.
+    if (!kIsWeb)
+      TextButton(onPressed: _busy ? null : () => setState(() => _target = null), child: const Text('Another server')),
     // This page takes the place of the app after signing out, so the other servers are reached from here.
-    if (widget.first)
+    if (widget.first && !kIsWeb)
       for (final s in widget.servers.list.where((s) => s.token.isNotEmpty && s.url != widget.initialUrl))
         TextButton(onPressed: () => widget.servers.select(s), child: Text('Go to ${s.name}')),
   ];

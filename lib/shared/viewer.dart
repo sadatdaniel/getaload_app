@@ -8,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../core/format.dart';
 import '../core/api.dart';
+import 'window.dart';
 
 const textExts = FileEntry.textExts, imageExts = FileEntry.imageExts;
 
@@ -16,7 +17,7 @@ const maxViewBytes = 64 << 20;
 
 /// Opens [e] in a window: a large dialog on wide screens, full screen on phones.
 Future<void> openViewer(BuildContext context, Api api, FileEntry e) {
-  final wide = MediaQuery.sizeOf(context).width >= 840;
+  final wide = WindowSize.of(context).expanded;
   final child = _Viewer(api: api, entry: e);
   return showDialog(
     context: context,

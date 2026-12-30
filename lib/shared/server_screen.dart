@@ -1,6 +1,7 @@
 // One server: name, version, Google Drive connection, remove.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -17,7 +18,7 @@ import 'ui.dart';
 class ServerScreen extends StatefulWidget {
   final Servers servers;
   final Server server;
-  final String only; // one Settings page: server, network, addons, downloads or drive
+  final String only; // one Settings page: server, network, features, downloads or drive
   const ServerScreen({super.key, required this.servers, required this.server, required this.only});
   @override
   State<ServerScreen> createState() => _ServerScreenState();
@@ -541,7 +542,7 @@ class _ServerScreenState extends State<ServerScreen> {
       children: [
         if (on == 'server')
           SettingsGroup(
-            title: 'Server',
+            title: 'General',
             children: [
               SettingsRow(title: 'Name', subtitle: s.name, onTap: _rename),
               if (admin && _update?['auto'] != null)
@@ -549,20 +550,6 @@ class _ServerScreenState extends State<ServerScreen> {
                   title: 'Update automatically',
                   subtitle: 'Installs new versions when the web client opens and nothing is downloading or playing.',
                   trailing: Switch(value: _update!['auto'] == true, onChanged: _setAuto),
-                ),
-              if (admin && _subtitles != null)
-                SettingsRow(
-                  title: 'Subtitle search',
-                  subtitle: 'The server asks Cinemeta and OpenSubtitles when someone searches.',
-                  trailing: Switch(value: _subtitles!, onChanged: _setSubtitles),
-                ),
-              if (admin && _convert != null)
-                SettingsRow(
-                  title: 'Convert videos for browsers',
-                  subtitle:
-                      'For video a browser can\'t show, such as HEVC in Firefox. Keeps the server\'s processor busy '
-                      'while someone watches; the apps never need it.',
-                  trailing: Switch(value: _convert!, onChanged: _setConvert),
                 ),
               SettingsRow(
                 title: 'Address',
@@ -627,16 +614,27 @@ class _ServerScreenState extends State<ServerScreen> {
               ],
             ],
           ),
-        if (on == 'addons' && !admin)
-          const SettingsGroup(
+        if (on == 'features')
+          SettingsGroup(
+            title: 'Features',
             children: [
-              SettingsRow(
-                title: 'Add-ons (experimental)',
-                subtitle: 'Switched on and off by a device with server control (Settings, Server control).',
-              ),
+              if (admin && _subtitles != null)
+                SettingsRow(
+                  title: 'Subtitle search',
+                  subtitle: 'The server asks Cinemeta and OpenSubtitles when someone searches.',
+                  trailing: Switch(value: _subtitles!, onChanged: _setSubtitles),
+                ),
+              if (admin && _convert != null)
+                SettingsRow(
+                  title: 'Convert videos for browsers',
+                  subtitle:
+                      'For video a browser can\'t show, such as HEVC in Firefox. Keeps the server\'s processor busy '
+                      'while someone watches; the apps never need it.',
+                  trailing: Switch(value: _convert!, onChanged: _setConvert),
+                ),
             ],
           ),
-        if (on == 'addons' && admin)
+        if (on == 'features')
           SettingsGroup(
             title: 'Add-ons (experimental)',
             description: _addons?['enabled'] == true
@@ -752,7 +750,7 @@ class _ServerScreenState extends State<ServerScreen> {
               ),
             ],
           ),
-        if (on == 'server')
+        if (on == 'server' && !kIsWeb)
           SettingsGroup(
             children: [
               SettingsRow(

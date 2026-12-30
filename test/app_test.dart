@@ -8,6 +8,8 @@ import 'package:getaload/core/api.dart';
 import 'package:getaload/main.dart';
 import 'package:getaload/core/servers.dart';
 import 'package:getaload/core/settings.dart';
+import 'package:getaload/state/place.dart';
+import 'package:getaload/web/shell.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -48,6 +50,12 @@ Future<(Servers, SharedPreferences)> used() async {
 
 String left(SharedPreferences p, Server s) =>
     [for (final k in p.getKeys()) '$k=${p.get(k)}'].where((e) => e.contains(s.url)).join('\n');
+
+void window(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
 
 void main() {
   final paths = _Paths();
@@ -96,6 +104,7 @@ void main() {
     // Signing in again shows the app; the old refusal no longer counts.
     await tester.runAsync(() => servers.add(home.copyWith(token: 'new-token')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Files'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20)); // let retry timers of the closed pages run out
@@ -115,7 +124,7 @@ void main() {
 
     int tab() => tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
     Finder inPath(String name) => find.widgetWithText(ActionChip, name);
-    await tester.binding.setSurfaceSize(const Size(400, 800));
+    window(tester, const Size(400, 800));
     await settle();
     await tester.tap(find.text('Files'));
     await settle();
@@ -140,7 +149,68 @@ void main() {
     await settle();
     expect(tab(), 0);
     expect(await tester.binding.handlePopRoute(), isFalse, reason: 'the next Back leaves the app');
-    await tester.binding.setSurfaceSize(null);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+  });
+
+  testWidgets('every window gets the frame that fits, and turning a phone keeps the open folder', (tester) async {
+    late Servers servers;
+    await tester.runAsync(() async => (servers, _) = await used());
+    window(tester, const Size(400, 800));
+    await tester.pumpWidget(App(servers: servers));
+    Future<void> settle() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await settle();
+    await tester.tap(find.text('Files'));
+    await settle();
+    await tester.tap(find.text('Private folder'));
+    await settle();
+    for (final (size, bar, rail) in const [
+      (Size(400, 800), 1, 0), // a phone
+      (Size(800, 360), 0, 1), // held sideways
+      (Size(800, 1280), 0, 1), // a tablet
+      (Size(400, 800), 1, 0),
+    ]) {
+      window(tester, size);
+      await settle();
+      expect(find.byType(NavigationBar), findsNWidgets(bar), reason: '$size');
+      expect(find.byType(NavigationRail), findsNWidgets(rail), reason: '$size');
+      expect(find.widgetWithText(ActionChip, 'Private folder'), findsOneWidget, reason: '$size');
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+  });
+
+  testWidgets('the web: links with addresses, the person at the top right, no other servers', (tester) async {
+    late Servers servers;
+    await tester.runAsync(() async => (servers, _) = await used());
+    window(tester, const Size(1280, 800));
+    final handle = tester.ensureSemantics();
+    final place = Place()..go(['files', 'Series', 'Season 1']);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WebShell(servers: servers, place: place),
+      ),
+    );
+    await tester.pump();
+    expect(find.widgetWithText(ActionChip, 'Season 1'), findsOneWidget, reason: 'opened by its address');
+    Uri? link(String label) => tester.getSemantics(find.text(label).first).getSemanticsData().linkUrl;
+    expect('${link('Settings')}', '/settings');
+    await tester.tap(find.text('Settings').first);
+    await tester.pump();
+    expect((place.at.join('/'), '${link('Files')}'), ('settings', '/files/Series/Season%201'));
+    await tester.tap(find.text('Maya'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Sign out'), findsOneWidget);
+    expect(find.text('Add server…'), findsNothing);
+    expect(find.text('Cabin'), findsNothing);
+    handle.dispose();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20));
   });

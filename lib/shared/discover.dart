@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
+import '../state/place.dart';
 import 'launch.dart';
 import 'media.dart';
 import '../core/phone_addons.dart';
 import 'ui.dart';
+import 'window.dart';
 
 /// Whether the current server has add-ons switched on (drives the Discover tab). Updated by Home and Settings.
 final addonsEnabled = ValueNotifier<bool>(false);
@@ -32,7 +34,8 @@ Future<List<PhoneAddon>> _phoneAddons(Api api, {bool fresh = true}) async {
 
 class DiscoverView extends StatefulWidget {
   final Server server;
-  const DiscoverView({super.key, required this.server});
+  final Place place;
+  const DiscoverView({super.key, required this.server, required this.place});
   @override
   State<DiscoverView> createState() => _DiscoverViewState();
 }
@@ -157,12 +160,10 @@ class _DiscoverViewState extends State<DiscoverView> {
                   return _PosterCard(
                     api: _api,
                     meta: m,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => TitleScreen(server: widget.server, preview: m),
-                      ),
-                    ),
+                    onTap: () {
+                      TitleScreen.previews[m['id']] = m;
+                      widget.place.go(['discover', m['type'] ?? 'movie', m['id']]);
+                    },
                   );
                 },
               ),
@@ -246,15 +247,20 @@ class _Poster extends StatelessWidget {
 /// A title: details, seasons and episodes (series), and the sources to watch it from.
 class TitleScreen extends StatefulWidget {
   final Server server;
-  final Map<String, dynamic> preview;
-  const TitleScreen({super.key, required this.server, required this.preview});
+  final String type, id;
+  const TitleScreen({super.key, required this.server, required this.type, required this.id});
+
+  /// What the rows already know about a title, so its page isn't empty while the rest loads.
+  static final previews = <String, Map<String, dynamic>>{};
   @override
   State<TitleScreen> createState() => _TitleScreenState();
 }
 
 class _TitleScreenState extends State<TitleScreen> {
   late final Api _api = Api(widget.server);
-  late Map<String, dynamic> _meta = widget.preview;
+  late final Map<String, dynamic> _preview =
+      TitleScreen.previews[widget.id] ?? {'type': widget.type, 'id': widget.id, 'name': ''};
+  late Map<String, dynamic> _meta = _preview;
   int? _season;
   String? _video; // the episode (or the title itself) whose sources are shown
   List<Map<String, dynamic>>? _streams;
@@ -282,13 +288,13 @@ class _TitleScreenState extends State<TitleScreen> {
       try {
         m = await _api.call(
           'GET',
-          '/v1/addons/meta?type=${Uri.encodeQueryComponent(_type)}&id=${Uri.encodeQueryComponent(widget.preview['id'])}',
+          '/v1/addons/meta?type=${Uri.encodeQueryComponent(_type)}&id=${Uri.encodeQueryComponent(widget.id)}',
         );
       } catch (_) {
-        m = await PhoneAddons.meta(await _phoneAddons(_api, fresh: false), _type, widget.preview['id']);
+        m = await PhoneAddons.meta(await _phoneAddons(_api, fresh: false), _type, widget.id);
       }
       if (!mounted || m == null) return;
-      setState(() => _meta = {...widget.preview, ...m!});
+      setState(() => _meta = {..._preview, ...m!});
     } catch (_) {} // the preview is enough to show the page; sources still work
     if (_videos.isEmpty) {
       _loadStreams(_meta['id']);
@@ -389,7 +395,7 @@ class _TitleScreenState extends State<TitleScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final m = _meta;
-    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final wide = WindowSize.of(context).expanded;
     final info = [
       if (m['releaseInfo'] != null) '${m['releaseInfo']}',
       if (m['runtime'] != null) '${m['runtime']}',

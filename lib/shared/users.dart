@@ -149,7 +149,7 @@ class _AccountSettingsState extends State<AccountSettings> {
 
   Future<void> _signOutDevice(Map<String, dynamic> d) async {
     final mine = d['current'] == true;
-    if (mine) return _signOutHere(d['name']);
+    if (mine) return signOutHere(context, widget.servers, widget.server);
     final ok = await confirm(
       context,
       title: 'Sign out ${deviceTitle(d['name'])}?',
@@ -163,42 +163,6 @@ class _AccountSettingsState extends State<AccountSettings> {
       return _toast(e.toString());
     }
     await _load();
-  }
-
-  // Leaves nothing of the person on this device; the sign-in page takes the place of the whole app.
-  Future<void> _signOutHere(String name) async {
-    var control = kIsWeb; // a browser is more likely shared than a phone
-    final ok = await confirm(
-      context,
-      title: 'Sign out of ${widget.server.name}?',
-      body: StatefulBuilder(
-        builder: (c, set) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('You can sign in again with your name and PIN.'),
-            if (widget.server.adminKey.isNotEmpty)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: control,
-                onChanged: (v) => set(() => control = v ?? false),
-                title: const Text('Also give up server control'),
-                subtitle: const Text('Otherwise the next person here can add people and reset PINs.'),
-              ),
-          ],
-        ),
-      ),
-      action: 'Sign out',
-    );
-    if (!ok) return;
-    control = control && widget.server.adminKey.isNotEmpty;
-    // The server may be out of reach; signing out here must work all the same.
-    try {
-      if (control) await _admin.call('DELETE', '/v1/admin/devices/${Uri.encodeComponent(name)}');
-      await _api.call('DELETE', '/v1/devices/${Uri.encodeComponent(name)}');
-    } catch (_) {}
-    if (mounted) Navigator.popUntil(context, (r) => r.isFirst);
-    await widget.servers.signOut(widget.server.url, control: control);
   }
 
   Future<void> _addUser() async {
@@ -307,37 +271,12 @@ class _AccountSettingsState extends State<AccountSettings> {
                 ),
             ],
           ),
-        if (widget.only == 'control')
-          SettingsGroup(
-            title: 'Server control',
-            description: widget.server.adminKey.isEmpty
-                ? 'Adding people, updates and add-ons need server control. Your own downloads, files and Google Drive '
-                      'never do.'
-                : 'This device can add people, update the server and change add-ons. Devices with control:',
-            children: [
-              if (widget.server.adminKey.isEmpty)
-                SettingsRow(
-                  title: 'Get server control',
-                  subtitle: 'With a code from "sudo getaload admin" on the server',
-                  onTap: _getControl,
-                ),
-              for (final d in _adminDevices)
-                SettingsRow(
-                  title: deviceTitle(d['name']),
-                  subtitle: d['current'] == true ? 'This device' : null,
-                  trailing: TextButton(
-                    onPressed: () => _removeControl(d),
-                    child: Text('Remove', style: TextStyle(color: cs.error)),
-                  ),
-                ),
-            ],
-          ),
         if (widget.only == 'control' && widget.server.adminKey.isNotEmpty)
           SettingsGroup(
             title: 'People on this server',
             description:
                 'Each person signs in on their own phone or browser with their name and PIN, and sees only their own downloads '
-                'and files (not even you see them). To switch people on this device, sign out in Your devices.',
+                'and files (not even you see them).',
             children: [
               for (final u in _users)
                 SettingsRow(
@@ -358,9 +297,78 @@ class _AccountSettingsState extends State<AccountSettings> {
               SettingsRow(title: 'Add a person', subtitle: 'Choose their name and a starting PIN', onTap: _addUser),
             ],
           ),
+        if (widget.only == 'control')
+          SettingsGroup(
+            title: 'Server control',
+            description: widget.server.adminKey.isEmpty
+                ? 'Adding people, updates and add-ons need server control. Your own downloads, files and Google Drive '
+                      'never do.'
+                : 'Devices that can add people, update the server and change its features:',
+            children: [
+              if (widget.server.adminKey.isEmpty)
+                SettingsRow(
+                  title: 'Get server control',
+                  subtitle: 'With a code from "sudo getaload admin" on the server',
+                  onTap: _getControl,
+                ),
+              for (final d in _adminDevices)
+                SettingsRow(
+                  title: deviceTitle(d['name']),
+                  subtitle: d['current'] == true ? 'This device' : null,
+                  trailing: TextButton(
+                    onPressed: () => _removeControl(d),
+                    child: Text('Remove', style: TextStyle(color: cs.error)),
+                  ),
+                ),
+            ],
+          ),
       ],
     );
   }
+}
+
+/// Leaves nothing of the person on this device; the sign-in page takes the place of the whole app.
+Future<void> signOutHere(BuildContext context, Servers servers, Server server) async {
+  var control = kIsWeb; // a browser is more likely shared than a phone
+  final ok = await confirm(
+    context,
+    title: 'Sign out of ${server.name}?',
+    body: StatefulBuilder(
+      builder: (c, set) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('You can sign in again with your name and PIN.'),
+          if (server.adminKey.isNotEmpty)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: control,
+              onChanged: (v) => set(() => control = v ?? false),
+              title: const Text('Also give up server control'),
+              subtitle: const Text('Otherwise the next person here can add people and reset PINs.'),
+            ),
+        ],
+      ),
+    ),
+    action: 'Sign out',
+  );
+  if (!ok) return;
+  control = control && server.adminKey.isNotEmpty;
+  // Tell the server too, but it may be out of reach; signing out here must work all the same.
+  Future<void> leave(Api api, String path) async {
+    try {
+      final ds = (await api.call('GET', path).timeout(const Duration(seconds: 5)) as List).cast<Map<String, dynamic>>();
+      final me = ds.firstWhere((d) => d['current'] == true)['name'];
+      await api.call('DELETE', '$path/${Uri.encodeComponent(me)}').timeout(const Duration(seconds: 5));
+    } catch (_) {
+    } finally {
+      api.close();
+    }
+  }
+
+  if (control) await leave(Api(server.asAdmin), '/v1/admin/devices');
+  await leave(Api(server), '/v1/devices');
+  await servers.signOut(server.url, control: control);
 }
 
 /// Asks for a 4-digit PIN (and the current one, or a name). Null when cancelled.

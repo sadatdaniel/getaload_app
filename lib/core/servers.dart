@@ -21,6 +21,8 @@ class Servers extends ChangeNotifier {
       final raw = await _store.read(key: 'servers');
       if (raw != null) list = (jsonDecode(raw) as List).map((e) => Server.fromJson(e)).toList();
       active = await _store.read(key: 'active') ?? '';
+      // The web client shows the server it came from; there is no other to switch to.
+      if (kIsWeb && list.any((s) => s.url == Uri.base.origin)) active = Uri.base.origin;
       await _store.delete(key: 'lastClip'); // the old clipboard check kept the last copied link; not needed now
     } catch (_) {
       list = []; // unreadable after a backup restore to another device: start over (tokens are per device anyway)
