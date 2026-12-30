@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'device.dart';
 import 'servers.dart';
 import 'ui.dart';
 
@@ -42,6 +43,8 @@ class _AccountSettingsState extends State<AccountSettings> {
     try {
       final me = await _api.call('GET', '/v1/me');
       final ds = _list(await _api.call('GET', '/v1/devices'));
+      int rank(Map d) => d['current'] == true ? 1 << 40 : d['used'] ?? 0; // this device, then the last used
+      ds.sort((a, b) => rank(b).compareTo(rank(a)));
       final admin = widget.server.adminKey.isNotEmpty;
       final us = admin ? _list(await _api.call('GET', '/v1/users')) : <Map<String, dynamic>>[];
       var ads = <Map<String, dynamic>>[];
@@ -107,7 +110,7 @@ class _AccountSettingsState extends State<AccountSettings> {
     final mine = d['current'] == true;
     final ok = await confirm(
       context,
-      title: mine ? 'Give up server control here?' : 'Take server control from ${d['name']}?',
+      title: mine ? 'Give up server control here?' : 'Take server control from ${deviceTitle(d['name'])}?',
       body: Text(
         mine ? 'Your downloads and files stay. A new code brings control back.' : 'Use this for a lost device.',
       ),
@@ -149,7 +152,7 @@ class _AccountSettingsState extends State<AccountSettings> {
     if (mine) return _signOutHere(d['name']);
     final ok = await confirm(
       context,
-      title: 'Sign out ${d['name']}?',
+      title: 'Sign out ${deviceTitle(d['name'])}?',
       body: const Text('That device needs your PIN to come back.'),
       action: 'Sign out',
     );
@@ -202,11 +205,46 @@ class _AccountSettingsState extends State<AccountSettings> {
     final name = TextEditingController();
     final r = await _pinDialog(context, 'Add a person', name: name);
     if (r == null) return;
-    await _act(
-      () => _admin.call('POST', '/v1/users', {'name': name.text.trim(), 'pin': r.pin}),
-      '${name.text.trim()} can now sign in on their own phone: server ${widget.server.url}, their name and this PIN',
-    );
+    final who = name.text.trim();
+    try {
+      await _admin.call('POST', '/v1/users', {'name': who, 'pin': r.pin});
+    } catch (e) {
+      return _toast(e.toString());
+    }
+    _load();
+    if (mounted) await _invite(who);
   }
+
+  // Stays until it is closed: this is what the new person needs. Not the PIN: that is better told than sent.
+  Future<void> _invite(String who) => showPopup(context, '$who can sign in now', (c) {
+    final url = widget.server.url;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('In a browser or in the GetALoad app, with the PIN you just chose. Tell them the PIN yourself.'),
+          const SizedBox(height: 16),
+          const Text('Address'),
+          SelectableText(url, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          const Text('Name'),
+          SelectableText(who, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: 'GetALoad: open $url and sign in as $who.'));
+              if (c.mounted) Navigator.pop(c);
+              _toast('Invitation copied');
+            },
+            icon: const Icon(Icons.copy, size: 18),
+            label: const Text('Copy invitation'),
+          ),
+        ],
+      ),
+    );
+  });
 
   Future<void> _resetPin(Map<String, dynamic> u) async {
     if (u['id'] == _me) return _changePin(); // your own always needs the current one
@@ -256,8 +294,12 @@ class _AccountSettingsState extends State<AccountSettings> {
               SettingsRow(title: 'Change PIN', onTap: _changePin),
               for (final d in _devices)
                 SettingsRow(
-                  title: d['name'],
-                  subtitle: d['current'] == true ? 'This device' : 'Signed in',
+                  title: deviceTitle(d['name']),
+                  subtitle: d['current'] == true
+                      ? 'This device'
+                      : d['used'] == null
+                      ? 'Signed in'
+                      : 'Last used ${daysAgo(d['used'], DateTime.now())}',
                   trailing: TextButton(
                     onPressed: () => _signOutDevice(d),
                     child: Text('Sign out', style: TextStyle(color: cs.error)),
@@ -281,7 +323,7 @@ class _AccountSettingsState extends State<AccountSettings> {
                 ),
               for (final d in _adminDevices)
                 SettingsRow(
-                  title: d['name'],
+                  title: deviceTitle(d['name']),
                   subtitle: d['current'] == true ? 'This device' : null,
                   trailing: TextButton(
                     onPressed: () => _removeControl(d),

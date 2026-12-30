@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
+import 'device.dart';
 import 'settings.dart';
 
 class Servers extends ChangeNotifier {
@@ -75,14 +76,15 @@ class Servers extends ChangeNotifier {
     await _save();
   }
 
-  /// A short random id for this install, so each device signs in under its own name ("Android 3f9a").
+  /// The name this device signs in under: "Firefox on Windows 3f9a". The random id at the end keeps two of the same kind
+  /// apart (signing in under a name that exists replaces that sign-in).
   Future<String> deviceName() async {
     var id = await _store.read(key: 'deviceId');
     if (id == null) {
       id = (Random.secure().nextInt(0xffff) + 0x10000).toRadixString(16).substring(1);
       await _store.write(key: 'deviceId', value: id);
     }
-    final p = defaultTargetPlatform.name;
-    return '${kIsWeb ? 'Browser' : p[0].toUpperCase() + p.substring(1)} $id';
+    final what = kIsWeb ? browserName(browserAgent()) : await phoneName();
+    return '${what.length > 50 ? what.substring(0, 50) : what} $id'; // the server takes 64 characters
   }
 }

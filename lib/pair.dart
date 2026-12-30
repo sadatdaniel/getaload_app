@@ -22,6 +22,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
   late final _url = TextEditingController(text: widget.initialUrl ?? '');
   final _token = TextEditingController();
   final _pin = TextEditingController();
+  final _pinFocus = FocusNode();
   bool _busy = false;
   String _error = '';
   Server? _target; // the server being signed in to (address and certificate known)
@@ -59,6 +60,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
     _url.dispose();
     _token.dispose();
     _pin.dispose();
+    _pinFocus.dispose();
     super.dispose();
   }
 
@@ -105,12 +107,10 @@ class _AddServerScreenState extends State<AddServerScreen> {
     setState(() {
       _target = s;
       _users = users;
-      _who = users.length == 1
-          ? users.first['name']
-          : users.any((u) => u['name'] == known)
-          ? known
-          : '';
+      _who = '';
     });
+    final who = users.length == 1 ? users.first['name'] : known;
+    if (users.any((u) => u['name'] == who)) _choose(who);
   }
 
   Future<void> _continue() async {
@@ -139,6 +139,16 @@ class _AddServerScreenState extends State<AddServerScreen> {
       }
       await _connect(Server(url: url, token: '', fp: fp, name: saved?.name ?? Uri.parse(url).host));
     });
+  }
+
+  // The name is known: on to the PIN.
+  void _choose(String who) {
+    setState(() => _who = who);
+    if (_pin.text.length == 4) {
+      _signIn();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _pinFocus.requestFocus() : null);
+    }
   }
 
   Future<void> _signIn() async {
@@ -182,6 +192,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: Card(
+              semanticContainer: false, // each text and field by itself, not one big field for screen readers
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
@@ -256,18 +267,20 @@ class _AddServerScreenState extends State<AddServerScreen> {
             ChoiceChip(
               label: Text(u['name']),
               selected: _who == u['name'],
-              onSelected: (_) => setState(() => _who = u['name']),
+              onSelected: _busy ? null : (_) => _choose(u['name']),
             ),
         ],
       ),
       const SizedBox(height: 16),
       TextField(
         controller: _pin,
+        focusNode: _pinFocus,
         obscureText: true,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
         textAlign: TextAlign.center,
         style: const TextStyle(fontSize: 22, letterSpacing: 12),
+        onChanged: (v) => v.length == 4 && _who.isNotEmpty && !_busy ? _signIn() : null, // the last digit signs in
         onSubmitted: (_) => _busy ? null : _signIn(),
         decoration: const InputDecoration(labelText: 'PIN'),
       ),

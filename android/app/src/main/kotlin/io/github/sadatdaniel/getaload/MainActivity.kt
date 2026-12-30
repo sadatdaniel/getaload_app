@@ -64,6 +64,11 @@ class MainActivity : FlutterActivity() {
                 "clearCookies" -> cm.removeAllCookies { cm.flush(); result.success(null) }
                 // Self-update: which APK fits this phone, and hand a downloaded one to Android's installer.
                 "abi" -> result.success(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+                // For "Your devices": "Google Pixel 9".
+                "model" -> {
+                    val brand = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+                    result.success(if (Build.MODEL.startsWith(brand, true)) Build.MODEL else "$brand ${Build.MODEL}")
+                }
                 "installApk" -> {
                     val file = File(call.argument<String>("path")!!)
                     val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)

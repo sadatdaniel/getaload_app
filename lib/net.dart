@@ -10,3 +10,6 @@ Future<bool> probeTcp(String host, int port) async {
     return false;
   }
 }
+
+/// What the browser says about itself; there is none here.
+String browserAgent() => '';
