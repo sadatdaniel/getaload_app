@@ -45,11 +45,7 @@ class _AppState extends State<App> {
   late final _router = RouterConfig<List<String>>(
     routerDelegate: _pages,
     routeInformationParser: _Addresses(),
-    routeInformationProvider: PlatformRouteInformationProvider(
-      initialRouteInformation: RouteInformation(
-        uri: Uri.parse(WidgetsBinding.instance.platformDispatcher.defaultRouteName),
-      ),
-    ),
+    routeInformationProvider: _pages.history,
     backButtonDispatcher: RootBackButtonDispatcher(),
   );
 
@@ -109,11 +105,43 @@ class _Addresses extends RouteInformationParser<List<String>> {
   RouteInformation restoreRouteInformation(List<String> at) => RouteInformation(uri: Place.address(at));
 }
 
+/// The browser's history. Only the person's own steps add to it: an address that came from the browser (typed, or by
+/// Back) is confirmed in its place. Otherwise "/" would become "/downloads" as a new step, and Back never get out.
+class _History extends PlatformRouteInformationProvider {
+  bool byBrowser = true; // the address the page was opened with
+
+  _History()
+    : super(
+        initialRouteInformation: RouteInformation(
+          uri: Uri.parse(WidgetsBinding.instance.platformDispatcher.defaultRouteName),
+        ),
+      );
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) {
+    byBrowser = true;
+    return super.didPushRouteInformation(routeInformation);
+  }
+
+  @override
+  void routerReportsNewRouteInformation(
+    RouteInformation routeInformation, {
+    RouteInformationReportingType type = RouteInformationReportingType.none,
+  }) {
+    super.routerReportsNewRouteInformation(
+      routeInformation,
+      type: byBrowser ? RouteInformationReportingType.neglect : type,
+    );
+    byBrowser = false;
+  }
+}
+
 /// The pages for the [Place]: the sign-in page, or the app with what opens as a page of its own above it.
 class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNavigatorRouterDelegateMixin<List<String>> {
   final Servers servers;
   final place = Place();
   final _open = _OpenAbove();
+  final history = _History();
   late String _who = _signedInTo;
   LocalKey? _above;
 
@@ -154,6 +182,7 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
   Future<void> setNewRoutePath(List<String> to) async {
     // The browser's Back while a video or a dialog is open closes that. The page stays, and with it its address.
     if (_open.count > 0) {
+      history.byBrowser = false; // the browser already left the address: it gets it back as a new step
       await navigatorKey.currentState!.maybePop();
       return notifyListeners();
     }

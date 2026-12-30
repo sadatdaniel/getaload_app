@@ -6,10 +6,22 @@
 
 | Folder | Holds | Must not know |
 |---|---|---|
-| `core/` | Server client (`api`, `transport*`; pinned on Android, fetch on web), saved servers, this device's choices (`settings`), what kind of device this is (`device`), links from other apps (`incoming`), sizes and times in words (`format`) | Screens |
-| `shared/` | Everything both products show: downloads (`jobs`, `add`), `files`, media (`library`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), menus, rows and dialogs (`ui`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
+| `core/` | Server client (`api`, `transport*`; pinned on Android, fetch on web), saved servers, this device's choices (`settings`), what kind of device this is (`device`), links from other apps (`incoming`), sizes and times in words (`format`), errors in plain words (`problem`) | Screens |
+| `state/` | What the app knows, without widgets: where the person is (`place`) | Screens |
+| `shared/` | Everything both products show: downloads (`jobs`, `add`), `files`, media (`library`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), the sections and their bars (`sections`), who is signed in (`person`), menus, sheets, panels, messages and rows (`ui`), window sizes (`window`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
+| `web/` | The web client's frame: header with links | `android/` |
+| `android/` | The app's frame: bar at the bottom or the side, the system's Back | `web/` |
 
 ## How a few things work
+
+- **Where the person is:** one `Place` (`state/place.dart`), e.g. `files / Series / Season 1`. `main.dart` turns it into
+  pages; the web shows it as the address, Android's Back calls `place.back()`. To open something, call `place.go(…)`,
+  never `Navigator.push` for a page that should have an address. Dialogs, sheets and the player do sit above the pages;
+  the browser's Back closes them first.
+- **Four shared pieces for everything that pops up:** `say`/`tell` (a message; pass the error itself, not its text),
+  `showContextMenu` (a sheet for fingers, a compact menu for a mouse), `showPanel` with a `Panel` (choices: a sheet in
+  small windows), `confirm`. New known errors go into the table in `core/problem.dart`, with a test.
+- **Window sizes:** `WindowSize.of(context)`, never a number of pixels in a screen.
 
 - **Server control:** a person's sign-in token reaches only their own data. Server-wide changes use the device's
   admin key (`Server.adminKey`, from a `sudo getaload admin` code in Settings, Server control): build those calls with

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../core/servers.dart';
 import '../shared/person.dart';
+import '../shared/place_link.dart';
 import '../shared/sections.dart';
 import '../shared/window.dart';
 import '../state/place.dart';
@@ -55,8 +56,7 @@ class WebShell extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final (i, x) in sections.indexed)
-                          _NavLink(x.label, i == shown, place.to(x.id), () => place.go(place.to(x.id))),
+                        for (final (i, x) in sections.indexed) _NavLink(x.label, i == shown, place, place.to(x.id)),
                       ],
                     ),
                   ),
@@ -80,35 +80,32 @@ class WebShell extends StatelessWidget {
 class _NavLink extends StatelessWidget {
   final String label;
   final bool active;
+  final Place place;
   final List<String> to;
-  final VoidCallback onTap;
-  const _NavLink(this.label, this.active, this.to, this.onTap);
+  const _NavLink(this.label, this.active, this.place, this.to);
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Semantics(
-        link: true,
-        linkUrl: Place.address(to), // a real link: opens in a new tab with a middle click
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            height: 64,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: active ? cs.primary : Colors.transparent, width: 2)),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? cs.onSurface : cs.onSurfaceVariant,
-              ),
+      child: PlaceLink(
+        place: place,
+        to: to,
+        selected: active,
+        child: Container(
+          height: 64,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: active ? cs.primary : Colors.transparent, width: 2)),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active ? cs.onSurface : cs.onSurfaceVariant,
             ),
           ),
         ),

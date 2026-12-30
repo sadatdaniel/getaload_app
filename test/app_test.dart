@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getaload/core/api.dart';
@@ -211,6 +212,67 @@ void main() {
     expect(find.text('Add server…'), findsNothing);
     expect(find.text('Cabin'), findsNothing);
     handle.dispose();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+  });
+
+  testWidgets('the browser history: every step once, Back never adds one and always gets out', (tester) async {
+    // A browser as the app sees it: a list of addresses and where we are in it.
+    final history = ['/'];
+    var at = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.navigation, (c) async {
+      if (c.method != 'routeInformationUpdated') return null;
+      final uri = Uri.decodeComponent(c.arguments['uri']);
+      if (c.arguments['replace'] == true) {
+        history[at] = uri;
+      } else {
+        history.replaceRange(++at, history.length, [uri]);
+      }
+      return null;
+    });
+    Future<void> settle() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> browser(int by) async {
+      at += by;
+      final m = const JSONMethodCodec().encodeMethodCall(
+        MethodCall('pushRouteInformation', {'location': Uri.encodeFull(history[at]), 'state': null}),
+      );
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/navigation', m, (_) {});
+      await settle();
+    }
+
+    late Servers servers;
+    await tester.runAsync(() async => (servers, _) = await used());
+    window(tester, const Size(1280, 800));
+    await tester.pumpWidget(App(servers: servers));
+    await settle();
+    expect(history, ['/downloads'], reason: 'the first address is replaced, or Back could never leave');
+    await tester.tap(find.text('Files'));
+    await settle();
+    await tester.tap(find.text('Private folder'));
+    await settle();
+    const all = ['/downloads', '/files', '/files/Private folder'];
+    expect((history.join(' '), at), (all.join(' '), 2));
+    await browser(-1);
+    expect((history.join(' '), at), (all.join(' '), 1));
+    expect(find.widgetWithText(ActionChip, 'Private folder'), findsNothing);
+    await browser(1);
+    expect((history.join(' '), at), (all.join(' '), 2));
+    expect(find.widgetWithText(ActionChip, 'Private folder'), findsOneWidget);
+
+    // Something is open above the page: Back closes it, the page and its address stay.
+    showDialog(context: tester.element(find.byType(NavigationRail)), builder: (_) => const Text('a dialog'));
+    await settle();
+    await browser(-1);
+    expect(find.text('a dialog'), findsNothing);
+    expect((history.join(' '), at), (all.join(' '), 2));
+    await browser(-1);
+    await browser(-1);
+    expect((history.join(' '), at), (all.join(' '), 0));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20));
   });

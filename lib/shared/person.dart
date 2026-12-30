@@ -24,14 +24,16 @@ class PersonButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme, s = servers.current!;
     final name = s.user.isEmpty ? s.name : s.user; // a server without people
-    final initial = CircleAvatar(
-      radius: 15,
-      backgroundColor: cs.primaryContainer,
-      foregroundColor: cs.onPrimaryContainer,
-      child: Text(
-        name.characters.first.toUpperCase(),
-        textScaler: TextScaler.noScaling,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+    final initial = ExcludeSemantics(
+      child: CircleAvatar(
+        radius: 15,
+        backgroundColor: cs.primaryContainer,
+        foregroundColor: cs.onPrimaryContainer,
+        child: Text(
+          name.characters.first.toUpperCase(),
+          textScaler: TextScaler.noScaling,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
       ),
     );
     void menu(BuildContext b) => showContextMenu(context, anchorOf(b), title: '$name on ${s.name}', [

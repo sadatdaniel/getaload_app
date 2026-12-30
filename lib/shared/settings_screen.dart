@@ -8,6 +8,7 @@ import '../core/servers.dart';
 import '../core/settings.dart';
 import '../state/place.dart';
 import 'about_app.dart';
+import 'place_link.dart';
 import 'server_screen.dart';
 import 'ui.dart';
 import 'users.dart';
@@ -216,7 +217,7 @@ class _SettingsViewState extends State<SettingsView> {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(width: 260, child: _sidebar(topics, shown, open)),
+          SizedBox(width: 260, child: _sidebar(topics, shown)),
           const VerticalDivider(width: 1),
           Expanded(
             child: ListView(
@@ -241,7 +242,7 @@ class _SettingsViewState extends State<SettingsView> {
   );
 
   // GNOME-like sidebar: icon and title per topic, the chosen one highlighted, under the name of its group.
-  Widget _sidebar(List<Topic> topics, Topic shown, void Function(Topic) open) {
+  Widget _sidebar(List<Topic> topics, Topic shown) {
     final cs = Theme.of(context).colorScheme;
     return ColoredBox(
       color: cs.surfaceContainerLow,
@@ -259,26 +260,21 @@ class _SettingsViewState extends State<SettingsView> {
               ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 1),
-              child: Semantics(
-                container: true,
-                link: true,
-                linkUrl: Place.address(['settings', t.id]),
-                selected: t.id == shown.id,
-                child: Material(
-                  color: t.id == shown.id ? cs.secondaryContainer : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => open(t),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      child: Row(
-                        children: [
-                          Icon(t.icon, size: 20, color: cs.onSurfaceVariant),
-                          const SizedBox(width: 12),
-                          Expanded(child: Text(t.title, overflow: TextOverflow.ellipsis)),
-                        ],
-                      ),
+              child: Material(
+                color: t.id == shown.id ? cs.secondaryContainer : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+                child: PlaceLink(
+                  place: widget.place,
+                  to: ['settings', t.id],
+                  selected: t.id == shown.id,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(
+                      children: [
+                        Icon(t.icon, size: 20, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(t.title, overflow: TextOverflow.ellipsis)),
+                      ],
                     ),
                   ),
                 ),
