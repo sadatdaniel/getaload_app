@@ -18,7 +18,8 @@ import 'viewer.dart' deferred as viewer;
 
 class FilesView extends StatefulWidget {
   final Server server;
-  const FilesView({super.key, required this.server});
+  final ValueChanged<VoidCallback?> onUp; // tells Home how Back goes a folder up; null at the top
+  const FilesView({super.key, required this.server, required this.onUp});
   @override
   State<FilesView> createState() => _FilesViewState();
 }
@@ -35,7 +36,7 @@ class _FilesViewState extends State<FilesView> {
   // never waits for the network. Lives as long as the app process.
   static final _cache = <String, List<FileEntry>>{};
   late final Api _api = Api(widget.server);
-  final _stack = <_Place>[const _Place('/')];
+  var _stack = [const _Place('/')];
   List<FileEntry>? _entries;
   String _error = '';
   String _free = '';
@@ -55,6 +56,7 @@ class _FilesViewState extends State<FilesView> {
   @override
   void initState() {
     super.initState();
+    widget.onUp(null);
     _load();
     Api.filesChanged.addListener(_load); // downloads finishing, files changed elsewhere
   }
@@ -82,7 +84,7 @@ class _FilesViewState extends State<FilesView> {
     });
     try {
       final es = h.archive == null ? await _api.list(h.path) : await _api.listArchive(h.archive!, h.path);
-      es.sort((a, b) => a.dir != b.dir ? (a.dir ? -1 : 1) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      es.sort((a, b) => a.dir != b.dir ? (a.dir ? -1 : 1) : byName(a.name, b.name));
       if (!mounted) return; // also after signing out: nothing may be saved any more
       _cache[_key(h)] = es;
       AppSettings.instance.saveList(_key(h), [for (final e in es.take(500)) e.toJson()]);
@@ -103,20 +105,15 @@ class _FilesViewState extends State<FilesView> {
     }
   }
 
-  void _go(_Place p) {
-    _sel.clear();
-    _stack.add(p);
-    _entries = null;
-    _load();
-  }
+  void _go(_Place p) => _show([..._stack, p]);
+  void _up() => _stack.length > 1 ? _show(_stack.sublist(0, _stack.length - 1)) : null;
 
-  bool _up() {
-    if (_stack.length == 1) return false;
+  void _show(List<_Place> path) {
     _sel.clear();
-    _stack.removeLast();
+    _stack = path;
+    widget.onUp(path.length > 1 ? _up : null);
     _entries = null;
     _load();
-    return true;
   }
 
   void _toast(String m) {
@@ -483,31 +480,33 @@ class _FilesViewState extends State<FilesView> {
       parts.add((label, i));
     }
     final cs = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final (label, i) in parts) ...[
-            if (i > 0) Icon(Icons.chevron_right, size: 18, color: cs.outline),
-            _dropInto(
-              _stack[i].archive == null ? _stack[i].path : '',
-              ActionChip(
-                label: Text(label),
-                avatar: i == 0 ? const Icon(Icons.home_outlined, size: 18) : null,
-                backgroundColor: i == parts.length - 1 ? cs.secondaryContainer : null,
-                side: BorderSide.none,
-                onPressed: i == parts.length - 1
-                    ? null
-                    : () {
-                        _sel.clear();
-                        _stack.removeRange(i + 1, _stack.length);
-                        _entries = null;
-                        _load();
-                      },
-              ),
-            ),
-          ],
-        ],
+    // Reversed: a path too long for the screen shows its end, which is where you are.
+    return LayoutBuilder(
+      builder: (_, box) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        reverse: true,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: box.maxWidth),
+          child: Row(
+            children: [
+              for (final (label, i) in parts) ...[
+                if (i > 0) Icon(Icons.chevron_right, size: 18, color: cs.outline),
+                _dropInto(
+                  _stack[i].archive == null ? _stack[i].path : '',
+                  ActionChip(
+                    label: Text(
+                      label,
+                      style: i == parts.length - 1 ? TextStyle(fontWeight: FontWeight.w700, color: cs.onSurface) : null,
+                    ),
+                    avatar: i == 0 ? const Icon(Icons.home_outlined, size: 18) : null,
+                    side: BorderSide.none,
+                    onPressed: i == parts.length - 1 ? _load : () => _show(_stack.sublist(0, i + 1)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -611,63 +610,59 @@ class _FilesViewState extends State<FilesView> {
         itemBuilder: (_, i) => _tile(es[i], _listTile(es[i])),
       );
     }
-    return PopScope(
-      canPop: _stack.length == 1,
-      onPopInvokedWithResult: (didPop, _) => didPop ? null : _up(),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
-            child: Row(
-              children: [
-                Expanded(child: _crumbs(h)),
-                if (h.archive == null)
-                  IconButton(
-                    icon: const Icon(Icons.create_new_folder_outlined),
-                    tooltip: 'New folder',
-                    onPressed: _newFolder,
-                  ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+          child: Row(
+            children: [
+              Expanded(child: _crumbs(h)),
+              if (h.archive == null)
                 IconButton(
-                  icon: Icon(s.filesGrid ? Icons.view_list_outlined : Icons.grid_view),
-                  tooltip: s.filesGrid ? 'List view' : 'Grid view',
-                  onPressed: () => setState(() => s.filesGrid = !s.filesGrid),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  tooltip: 'New folder',
+                  onPressed: _newFolder,
                 ),
-              ],
+              IconButton(
+                icon: Icon(s.filesGrid ? Icons.view_list_outlined : Icons.grid_view),
+                tooltip: s.filesGrid ? 'List view' : 'Grid view',
+                onPressed: () => setState(() => s.filesGrid = !s.filesGrid),
+              ),
+            ],
+          ),
+        ),
+        if (note.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(note, style: Theme.of(context).textTheme.labelSmall),
             ),
           ),
-          if (note.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(note, style: Theme.of(context).textTheme.labelSmall),
-              ),
-            ),
-          Expanded(
-            child: FileDrop(
-              extensions: FileEntry.subtitleExts,
-              label: _dropLabel,
-              onDrop: _dropped,
-              child: SelectArea(
-                selection: _sel,
-                columns: () => s.filesGrid ? _columns : 1,
-                onOpen: (path) => _open(_entry(path)),
-                onMenu: _emptyMenu,
-                shortcuts: {
-                  ctrl(LogicalKeyboardKey.keyX): () => _take(cut: true),
-                  ctrl(LogicalKeyboardKey.keyC): () => _take(cut: false),
-                  ctrl(LogicalKeyboardKey.keyV): _paste,
-                  const SingleActivator(LogicalKeyboardKey.delete): _delete,
-                  const SingleActivator(LogicalKeyboardKey.f2): _rename,
-                  const SingleActivator(LogicalKeyboardKey.backspace): _up,
-                  const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _up,
-                },
-                child: RefreshIndicator(onRefresh: _load, child: body),
-              ),
+        Expanded(
+          child: FileDrop(
+            extensions: FileEntry.subtitleExts,
+            label: _dropLabel,
+            onDrop: _dropped,
+            child: SelectArea(
+              selection: _sel,
+              columns: () => s.filesGrid ? _columns : 1,
+              onOpen: (path) => _open(_entry(path)),
+              onMenu: _emptyMenu,
+              shortcuts: {
+                ctrl(LogicalKeyboardKey.keyX): () => _take(cut: true),
+                ctrl(LogicalKeyboardKey.keyC): () => _take(cut: false),
+                ctrl(LogicalKeyboardKey.keyV): _paste,
+                const SingleActivator(LogicalKeyboardKey.delete): _delete,
+                const SingleActivator(LogicalKeyboardKey.f2): _rename,
+                const SingleActivator(LogicalKeyboardKey.backspace): _up,
+                const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _up,
+              },
+              child: RefreshIndicator(onRefresh: _load, child: body),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

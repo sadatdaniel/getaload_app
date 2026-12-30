@@ -77,7 +77,7 @@ class _MediaViewState extends State<MediaView> {
     try {
       // The folder listing finds subtitle files next to the video and the rest of the folder for previous/next.
       final siblings = e.archive == null ? await _api.list(_parent(e.path)) : <FileEntry>[];
-      siblings.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      siblings.sort((a, b) => byName(a.name, b.name));
       final media = siblings.where((f) => f.isVideo || f.isAudio).toList();
       final i = media.indexWhere((f) => f.path == e.path);
       final p = await serverPlayable(_api, e, siblings);

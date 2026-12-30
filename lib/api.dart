@@ -77,6 +77,20 @@ class ApiError implements Exception {
 
 String fingerprint(List<int> der) => sha256.convert(der).toString();
 
+/// The order people expect: numbers count as numbers, so "Episode 2" comes before "Episode 10".
+int byName(String a, String b) {
+  final part = RegExp(r'\d+|\D+');
+  final x = part.allMatches(a.toLowerCase()).iterator, y = part.allMatches(b.toLowerCase()).iterator;
+  while (true) {
+    final more = x.moveNext();
+    if (!y.moveNext()) return more ? 1 : a.compareTo(b);
+    if (!more) return -1;
+    final p = x.current[0]!, q = y.current[0]!, m = BigInt.tryParse(p), n = BigInt.tryParse(q);
+    final c = m != null && n != null ? m.compareTo(n) : p.compareTo(q);
+    if (c != 0) return c;
+  }
+}
+
 /// A file or folder on the server, or an entry inside an archive (then [archive] is the archive's path).
 class FileEntry {
   final String name, path;

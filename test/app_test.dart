@@ -1,3 +1,4 @@
+// The whole app without a server: it shows what it saved.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,7 @@ const other = Server(url: 'http://127.0.0.1:2', token: 'other-token', name: 'Cab
 
 /// A device Maya has used: signed in to two servers, with saved lists and something half watched on each.
 Future<(Servers, SharedPreferences)> used() async {
+  Api.refused.value = null;
   FlutterSecureStorage.setMockInitialValues({});
   SharedPreferences.setMockInitialValues({});
   await AppSettings.instance.load();
@@ -97,5 +99,49 @@ void main() {
     expect(find.text('Files'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20)); // let retry timers of the closed pages run out
+  });
+
+  testWidgets('Back belongs to the page that is shown: a folder up, then Downloads, then out of the app', (
+    tester,
+  ) async {
+    late Servers servers;
+    await tester.runAsync(() async => (servers, _) = await used());
+    await tester.pumpWidget(App(servers: servers));
+    Future<void> settle() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    int tab() => tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+    Finder inPath(String name) => find.widgetWithText(ActionChip, name);
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    await settle();
+    await tester.tap(find.text('Files'));
+    await settle();
+    await tester.tap(find.text('Private folder'));
+    await settle();
+    expect(inPath('Private folder'), findsOneWidget);
+
+    // On another page Back leaves the folder alone, and goes to Downloads.
+    await tester.tap(find.text('Settings'));
+    await settle();
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(tab(), 0);
+
+    await tester.tap(find.text('Files'));
+    await settle();
+    expect(inPath('Private folder'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect((tab(), inPath('Private folder').evaluate().length), (1, 0));
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(tab(), 0);
+    expect(await tester.binding.handlePopRoute(), isFalse, reason: 'the next Back leaves the app');
+    await tester.binding.setSurfaceSize(null);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
   });
 }

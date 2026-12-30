@@ -253,6 +253,15 @@ class _HomeState extends State<Home> {
   }
 
   int _tab = 0;
+  VoidCallback? _up; // Files: one folder up; null at the top
+
+  // Back, decided here for all pages: a folder up in Files, then to Downloads, then out of the app. The pages stay alive
+  // while hidden, so one that listened for Back itself would react to it unseen.
+  void _back(bool didPop, Object? _) {
+    if (didPop) return;
+    final up = _tab == 1 ? _up : null;
+    up == null ? setState(() => _tab = 0) : up();
+  }
 
   @override
   void initState() {
@@ -291,8 +300,8 @@ class _HomeState extends State<Home> {
     final discover = addonsEnabled.value; // the Discover tab exists only while add-ons are on
     final dests = [
       (Icons.download_outlined, Icons.download, 'Downloads'),
-      (Icons.video_library_outlined, Icons.video_library, 'Media'),
       (Icons.folder_outlined, Icons.folder, 'Files'),
+      (Icons.video_library_outlined, Icons.video_library, 'Media'),
       if (discover) (Icons.explore_outlined, Icons.explore, 'Discover'),
       (Icons.settings_outlined, Icons.settings, 'Settings'),
     ];
@@ -315,59 +324,63 @@ class _HomeState extends State<Home> {
         style: TextButton.styleFrom(foregroundColor: cs.onSurface),
       ),
     );
-    return Scaffold(
-      appBar: wide
-          ? AppBar(
-              automaticallyImplyLeading: false,
-              toolbarHeight: 64,
-              titleSpacing: 24,
-              title: Row(
-                children: [
-                  Icon(Icons.downloading, color: cs.primary),
-                  const SizedBox(width: 8),
-                  const Text('GetALoad'),
-                  const SizedBox(width: 32),
-                  for (final (i, (_, _, label)) in dests.indexed)
-                    _NavLink(label, i == _tab, () => setState(() => _tab = i)),
-                ],
-              ),
-              actions: [serverButton, const SizedBox(width: 16)],
-            )
-          : AppBar(title: serverButton, titleSpacing: 8),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200), // readable width on big screens, like a website
-          child: IndexedStack(
-            index: _tab,
-            children: [
-              DownloadsView(key: ValueKey('jobs${s.url}${s.token.hashCode}'), server: s),
-              MediaView(key: ValueKey('media${s.url}${s.token.hashCode}'), servers: servers, server: s),
-              FilesView(key: ValueKey('files${s.url}${s.token.hashCode}'), server: s),
-              if (discover) DiscoverView(key: ValueKey('disc${s.url}${s.token.hashCode}'), server: s),
-              SettingsView(
-                key: ValueKey('set${s.url}${s.token.hashCode}${s.adminKey.hashCode}'),
-                servers: servers,
-                server: s,
-              ),
-            ],
+    return PopScope(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: _back,
+      child: Scaffold(
+        appBar: wide
+            ? AppBar(
+                automaticallyImplyLeading: false,
+                toolbarHeight: 64,
+                titleSpacing: 24,
+                title: Row(
+                  children: [
+                    Icon(Icons.downloading, color: cs.primary),
+                    const SizedBox(width: 8),
+                    const Text('GetALoad'),
+                    const SizedBox(width: 32),
+                    for (final (i, (_, _, label)) in dests.indexed)
+                      _NavLink(label, i == _tab, () => setState(() => _tab = i)),
+                  ],
+                ),
+                actions: [serverButton, const SizedBox(width: 16)],
+              )
+            : AppBar(title: serverButton, titleSpacing: 8),
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200), // readable width on big screens, like a website
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                DownloadsView(key: ValueKey('jobs${s.url}${s.token.hashCode}'), server: s),
+                FilesView(key: ValueKey('files${s.url}${s.token.hashCode}'), server: s, onUp: (up) => _up = up),
+                MediaView(key: ValueKey('media${s.url}${s.token.hashCode}'), servers: servers, server: s),
+                if (discover) DiscoverView(key: ValueKey('disc${s.url}${s.token.hashCode}'), server: s),
+                SettingsView(
+                  key: ValueKey('set${s.url}${s.token.hashCode}${s.adminKey.hashCode}'),
+                  servers: servers,
+                  server: s,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-      bottomNavigationBar: wide
-          ? null
-          // Five labels share the width: with a large system font "Downloads" would wrap and lift its tab.
-          : MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.15,
-              child: NavigationBar(
-                selectedIndex: _tab,
-                onDestinationSelected: (i) => setState(() => _tab = i),
-                destinations: [
-                  for (final (icon, sel, label) in dests)
-                    NavigationDestination(icon: Icon(icon), selectedIcon: Icon(sel), label: label),
-                ],
+        bottomNavigationBar: wide
+            ? null
+            // Five labels share the width: with a large system font "Downloads" would wrap and lift its tab.
+            : MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.15,
+                child: NavigationBar(
+                  selectedIndex: _tab,
+                  onDestinationSelected: (i) => setState(() => _tab = i),
+                  destinations: [
+                    for (final (icon, sel, label) in dests)
+                      NavigationDestination(icon: Icon(icon), selectedIcon: Icon(sel), label: label),
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 }
