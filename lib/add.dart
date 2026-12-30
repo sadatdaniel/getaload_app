@@ -141,14 +141,19 @@ class AddPanelState extends State<AddPanel> {
     return failed;
   }
 
-  // Keeps the links that didn't work in the field, with the reason under it.
+  // Takes what was added out of the field. What failed stays, with the reason under it, and so does what was typed or
+  // pasted meanwhile.
   Future<void> _sendLinks(List<String> links, [Map<String, dynamic> extra = const {}]) async {
     final failed = await _send([
       for (final l in links) {'source': l, ...extra},
     ]);
     if (!mounted) return;
+    final added = {
+      for (final (i, l) in links.indexed)
+        if (!failed.containsKey(i)) l,
+    };
     setState(() {
-      _link.text = [for (final i in failed.keys) links[i]].join('\n');
+      _link.text = splitLinks(_link.text).where((l) => !added.contains(l)).join('\n');
       _problem = _summary(failed.values.toList(), links.length);
     });
   }
@@ -161,7 +166,7 @@ class AddPanelState extends State<AddPanel> {
 
   Future<void> _addLinks({bool again = false}) async {
     final links = splitLinks(_link.text).toSet().toList();
-    if (links.isEmpty) return;
+    if (links.isEmpty || _busy) return; // Enter twice
     // Magnets are left to the server: it knows a torrent again whatever its link looks like.
     final have = {for (final j in widget.jobs()) j['source']}..removeWhere((s) => '$s'.startsWith('magnet:'));
     final twice = again ? <String>[] : links.where(have.contains).toList();
@@ -171,7 +176,6 @@ class AddPanelState extends State<AddPanel> {
       if (rest.isNotEmpty) await _sendLinks(rest);
       if (!mounted) return;
       return setState(() {
-        _link.text = [...twice, ...splitLinks(_link.text)].join('\n');
         _problem = [if (_problem.isNotEmpty) _problem, _known].join(' ');
         _twice = true;
       });
@@ -251,7 +255,6 @@ class AddPanelState extends State<AddPanel> {
             FieldWithButton(
               field: TextField(
                 controller: _link,
-                readOnly: _busy,
                 minLines: 1,
                 maxLines: 4,
                 keyboardType: TextInputType.url,

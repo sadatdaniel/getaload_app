@@ -119,6 +119,16 @@ void main() {
     await add(t, 'http://files.test/good.zip');
     expect(field(t), '');
     expect(find.textContaining('not added'), findsNothing);
+
+    // Pasting the next link while one is being added must not lose it, and a second Enter must not add twice.
+    asked.clear();
+    await t.enterText(find.byType(TextField), 'http://files.test/one.zip');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.enterText(find.byType(TextField), 'http://files.test/one.zip http://files.test/two.zip');
+    await settle(t);
+    expect(asked, ['/v1/jobs http://files.test/one.zip']);
+    expect(field(t), 'http://files.test/two.zip');
     await close(t);
   });
 
