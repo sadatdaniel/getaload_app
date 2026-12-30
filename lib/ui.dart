@@ -226,33 +226,37 @@ class SettingsRow extends StatelessWidget {
               ),
           ],
         );
-        return InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: label),
-                    if (trailing != null && !stack) ...[
-                      const SizedBox(width: 12),
-                      // A long value (an address, a peer count) wraps instead of pushing the label off screen.
-                      Flexible(
-                        child: Align(alignment: Alignment.centerRight, child: trailing!),
-                      ),
+        // Its own element for screen readers; otherwise a group with one row reads as one big button, heading included.
+        return Semantics(
+          container: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: label),
+                      if (trailing != null && !stack) ...[
+                        const SizedBox(width: 12),
+                        // A long value (an address, a peer count) wraps instead of pushing the label off screen.
+                        Flexible(
+                          child: Align(alignment: Alignment.centerRight, child: trailing!),
+                        ),
+                      ],
+                      if (onTap != null && trailing == null) Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
                     ],
-                    if (onTap != null && trailing == null) Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
-                  ],
-                ),
-                if (stack)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Align(alignment: Alignment.centerLeft, child: trailing!),
                   ),
-                if (below != null) Padding(padding: const EdgeInsets.only(top: 8), child: below!),
-              ],
+                  if (stack)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Align(alignment: Alignment.centerLeft, child: trailing!),
+                    ),
+                  if (below != null) Padding(padding: const EdgeInsets.only(top: 8), child: below!),
+                ],
+              ),
             ),
           ),
         );
