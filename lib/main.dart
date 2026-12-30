@@ -86,6 +86,18 @@ class _AppState extends State<App> {
         theme: _theme(seed, Brightness.light),
         darkTheme: _theme(seed, Brightness.dark),
         themeMode: {'dark': ThemeMode.dark, 'system': ThemeMode.system}[s.theme] ?? ThemeMode.light,
+        // Messages: full width on phones, at most 400 px at the bottom left on anything wider.
+        builder: (c, child) {
+          final t = Theme.of(c), w = MediaQuery.sizeOf(c).width;
+          return Theme(
+            data: t.copyWith(
+              snackBarTheme: t.snackBarTheme.copyWith(
+                insetPadding: EdgeInsets.fromLTRB(16, 5, w < 600 ? 16 : w - 416, 16),
+              ),
+            ),
+            child: child!,
+          );
+        },
         home: ListenableBuilder(
           listenable: Listenable.merge([widget.servers, Api.refused]),
           builder: (_, _) => _home(),

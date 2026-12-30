@@ -67,7 +67,7 @@ Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> i
         else
           PopupMenuItem<int>(
             value: i,
-            height: 34,
+            height: isDesktop ? 34 : 48, // a finger needs more room than a mouse
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               children: [
@@ -81,7 +81,10 @@ Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> i
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(a.label, style: TextStyle(fontSize: 13.5, color: a.danger ? cs.error : cs.onSurface)),
+                  child: Text(
+                    a.label,
+                    style: TextStyle(fontSize: isDesktop ? 13.5 : 15, color: a.danger ? cs.error : cs.onSurface),
+                  ),
                 ),
                 if (a.shortcut != null && isDesktop)
                   Text(a.shortcut!, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),

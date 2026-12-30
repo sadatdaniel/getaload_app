@@ -53,7 +53,8 @@ List<String> splitLinks(String text) =>
 class AddPanel extends StatefulWidget {
   final Api api;
   final VoidCallback onAdded;
-  const AddPanel({super.key, required this.api, required this.onAdded});
+  final List<Map<String, dynamic>> Function() jobs; // the downloads there are, to notice a link added twice
+  const AddPanel({super.key, required this.api, required this.onAdded, required this.jobs});
   @override
   State<AddPanel> createState() => AddPanelState();
 }
@@ -61,6 +62,8 @@ class AddPanel extends StatefulWidget {
 class AddPanelState extends State<AddPanel> {
   final _link = TextEditingController();
   bool _busy = false;
+  String _problem = ''; // under the field, about the links still in it
+  bool _twice = false; // the links in the field are already in the downloads: offer to download them again
 
   @override
   void initState() {
@@ -74,6 +77,7 @@ class AddPanelState extends State<AddPanel> {
     final s = shared.value;
     if (s == null || !mounted) return;
     shared.value = null;
+    _clearProblem();
     if (s.torrent case final t?) {
       addTorrents([t], ask: true);
     } else {
@@ -86,6 +90,14 @@ class AddPanelState extends State<AddPanel> {
     shared.removeListener(_shared);
     _link.dispose();
     super.dispose();
+  }
+
+  void _clearProblem() {
+    if (_problem.isEmpty) return;
+    setState(() {
+      _problem = '';
+      _twice = false;
+    });
   }
 
   void _toast(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
@@ -102,63 +114,87 @@ class AddPanelState extends State<AddPanel> {
     final links = splitLinks(text).where(isDownloadLink).toList();
     if (links.isEmpty) return _toast('The clipboard has no link.');
     _link.text = links.join('\n');
+    _clearProblem();
   }
 
-  /// Sends one request per item and reports one summary, so a bulk add never ends in a wall of errors.
-  Future<void> _send(List<Map<String, dynamic>> bodies, String what) async {
-    if (bodies.isEmpty) return;
+  static const _known = 'Already in your downloads.';
+
+  /// Sends one request per item. Returns what went wrong, by the item's place in the list; what was added shows up in
+  /// the downloads, so success needs no message.
+  Future<Map<int, String>> _send(List<Map<String, dynamic>> bodies) async {
     setState(() => _busy = true);
-    var ok = 0;
-    final failed = <String>[];
-    for (final b in bodies) {
+    final before = {for (final j in widget.jobs()) j['id']};
+    final failed = <int, String>{};
+    for (final (i, b) in bodies.indexed) {
       try {
-        await widget.api.call('POST', '/v1/jobs', b);
-        ok++;
+        // The server knows a torrent again and answers with the download that is already there.
+        final job = await widget.api.call('POST', '/v1/jobs', b);
+        if (before.contains(job?['id'])) failed[i] = _known;
       } catch (e) {
-        failed.add(e.toString());
+        failed[i] = e.toString();
       }
     }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    widget.onAdded();
-    if (failed.isEmpty) {
-      _toast(ok == 1 ? 'Added' : 'Added $ok $what');
-    } else {
-      _toast('Added $ok of ${bodies.length}. ${failed.length} failed: ${failed.first}');
+    if (mounted) {
+      setState(() => _busy = false);
+      widget.onAdded();
     }
+    return failed;
   }
 
-  Future<void> _addLinks() async {
-    final links = splitLinks(_link.text);
+  // Keeps the links that didn't work in the field, with the reason under it.
+  Future<void> _sendLinks(List<String> links, [Map<String, dynamic> extra = const {}]) async {
+    final failed = await _send([
+      for (final l in links) {'source': l, ...extra},
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _link.text = [for (final i in failed.keys) links[i]].join('\n');
+      _problem = _summary(failed.values.toList(), links.length);
+    });
+  }
+
+  String _summary(List<String> failed, int of) => failed.isEmpty
+      ? ''
+      : of == 1
+      ? failed.first
+      : '${failed.length} of $of not added: ${failed.first}';
+
+  Future<void> _addLinks({bool again = false}) async {
+    final links = splitLinks(_link.text).toSet().toList();
     if (links.isEmpty) return;
+    // Magnets are left to the server: it knows a torrent again whatever its link looks like.
+    final have = {for (final j in widget.jobs()) j['source']}..removeWhere((s) => '$s'.startsWith('magnet:'));
+    final twice = again ? <String>[] : links.where(have.contains).toList();
+    _clearProblem();
+    if (twice.isNotEmpty) {
+      final rest = links.where((l) => !have.contains(l)).toList();
+      if (rest.isNotEmpty) await _sendLinks(rest);
+      if (!mounted) return;
+      return setState(() {
+        _link.text = [...twice, ...splitLinks(_link.text)].join('\n');
+        _problem = [if (_problem.isNotEmpty) _problem, _known].join(' ');
+        _twice = true;
+      });
+    }
     // One web link: ask the server what it is first; a video page gets the options dialog (video or audio,
     // quality, format, subtitles). Several links at once are added as they are.
     if (links.length == 1 && links.first.startsWith(RegExp(r'https?://'))) {
       setState(() => _busy = true);
-      _toast('Checking the link…');
       Map<String, dynamic>? probe;
       try {
         probe = await widget.api.call('POST', '/v1/probe', {'url': links.first});
       } catch (_) {} // the download itself will say what is wrong
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       final media = probe?['video'];
       if (probe?['kind'] == 'video' && media is Map<String, dynamic>) {
         final s = AppSettings.instance;
         final extra = s.videoAsk ? await askVideoOptions(context, media) : videoRequest(s.videoDefaults);
         if (extra == null) return; // cancelled: keep the link in the box
-        await _send([
-          {'source': links.first, ...extra},
-        ], 'links');
-        _link.clear();
-        return;
+        return _sendLinks(links, extra);
       }
     }
-    await _send([
-      for (final l in links) {'source': l},
-    ], 'links');
-    _link.clear();
+    await _sendLinks(links);
   }
 
   /// Entry point for torrents from the picker, a drop or another app. [ask] always shows the options first.
@@ -178,9 +214,10 @@ class AddPanelState extends State<AddPanel> {
       if (picked == null) return;
       opts = picked;
     }
-    await _send([
+    final failed = await _send([
       for (final (_, bytes) in ts) {'torrent': base64Encode(bytes), ...opts.request()},
-    ], 'torrents');
+    ]);
+    if (failed.isNotEmpty) _toast(_summary(failed.values.toList(), ts.length));
   }
 
   Future<void> _browse() async {
@@ -197,6 +234,7 @@ class AddPanelState extends State<AddPanel> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     return Card(
+      semanticContainer: false, // the field by itself, not the whole card, for screen readers
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 16),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -213,10 +251,18 @@ class AddPanelState extends State<AddPanel> {
             FieldWithButton(
               field: TextField(
                 controller: _link,
+                readOnly: _busy,
                 minLines: 1,
                 maxLines: 4,
                 keyboardType: TextInputType.url,
-                decoration: const InputDecoration(hintText: 'Paste a link or magnet', prefixIcon: Icon(Icons.link)),
+                decoration: InputDecoration(
+                  hintText: 'Paste a link or magnet',
+                  prefixIcon: const Icon(Icons.link),
+                  helperText: _busy ? 'Checking the link…' : null,
+                  errorText: _problem.isEmpty ? null : _problem,
+                  errorMaxLines: 4,
+                ),
+                onChanged: (_) => _clearProblem(),
                 onSubmitted: (_) => _addLinks(),
               ),
               before: OutlinedButton.icon(
@@ -232,6 +278,14 @@ class AddPanelState extends State<AddPanel> {
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
               ),
             ),
+            if (_twice)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _busy ? null : () => _addLinks(again: true),
+                  child: const Text('Download again'),
+                ),
+              ),
             const SizedBox(height: 12),
             _DropZone(onTap: _busy ? null : _browse, busy: _busy),
           ],

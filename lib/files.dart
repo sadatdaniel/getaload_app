@@ -264,9 +264,13 @@ class _FilesViewState extends State<FilesView> {
         ),
       if (!_readOnly) ...[
         const MenuAction.divider(),
-        MenuAction('Cut', icon: Icons.content_cut, shortcut: 'Ctrl+X', onTap: () => _take(cut: true)),
-        MenuAction('Copy', icon: Icons.copy, shortcut: 'Ctrl+C', onTap: () => _take(cut: false)),
-        MenuAction('Move to…', icon: Icons.drive_file_move_outlined, onTap: _moveTo),
+        // Pasting needs a right click or a key, so touch gets the folder picker for both.
+        if (isDesktop) ...[
+          MenuAction('Cut', icon: Icons.content_cut, shortcut: 'Ctrl+X', onTap: () => _take(cut: true)),
+          MenuAction('Copy', icon: Icons.copy, shortcut: 'Ctrl+C', onTap: () => _take(cut: false)),
+        ],
+        MenuAction('Move to…', icon: Icons.drive_file_move_outlined, onTap: () => _moveTo(es)),
+        if (!isDesktop) MenuAction('Copy to…', icon: Icons.copy, onTap: () => _copyTo(es)),
         if (one) MenuAction('Rename…', icon: Icons.edit_outlined, shortcut: 'F2', onTap: _rename),
         MenuAction(
           'Copy to Google Drive',
@@ -341,8 +345,12 @@ class _FilesViewState extends State<FilesView> {
       _clip = [];
       return _move(es, _here.path);
     }
-    // Pasting next to the original makes "Film copy.mkv".
-    final taken = {for (final e in _entries ?? <FileEntry>[]) e.name};
+    await _copy(es, _here.path, _entries ?? []);
+  }
+
+  // Copying next to the original makes "Film copy.mkv". [there]: what the folder already holds.
+  Future<void> _copy(List<FileEntry> es, String to, List<FileEntry> there) async {
+    final taken = {for (final e in there) e.name};
     String free(FileEntry e) {
       final stem = e.dir ? e.name : stemOf(e.name), ext = e.name.substring(stem.length);
       var n = e.name;
@@ -353,7 +361,6 @@ class _FilesViewState extends State<FilesView> {
       return n;
     }
 
-    final to = _here.path;
     await _each(es, (e) async {
       if (_inside(to, e)) throw 'a folder can\'t be copied into itself';
       await _api.copy(e.path, _join(to, free(e)));
@@ -371,9 +378,19 @@ class _FilesViewState extends State<FilesView> {
     }, 'Moved');
   }
 
-  Future<void> _moveTo() async {
-    final es = _chosen, to = await pickFolder(context, _api, 'Move here');
+  Future<void> _moveTo(List<FileEntry> es) async {
+    final to = await pickFolder(context, _api, 'Move here');
     if (to != null) await _move(es, to);
+  }
+
+  Future<void> _copyTo(List<FileEntry> es) async {
+    final to = await pickFolder(context, _api, 'Copy here');
+    if (to == null) return;
+    try {
+      await _copy(es, to, await _api.list(to));
+    } catch (e) {
+      _toast(e.toString());
+    }
   }
 
   /// A folder that takes what is dragged onto it.

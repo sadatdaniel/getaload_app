@@ -41,7 +41,8 @@ class Transport {
   Stream<String> lines(Uri u, Map<String, String> headers) async* {
     final resp = await _open('GET', u, headers, null);
     if (resp.statusCode != 200) throw ApiError(resp.statusCode, 'HTTP ${resp.statusCode}');
-    yield* resp.stream.transform(utf8.decoder).transform(const LineSplitter());
+    // The server sends every second: silence means the connection is gone.
+    yield* resp.stream.timeout(const Duration(seconds: 20)).transform(utf8.decoder).transform(const LineSplitter());
   }
 
   Future<void> download(Uri u, Map<String, String> headers, String file, void Function(int, int) progress) =>

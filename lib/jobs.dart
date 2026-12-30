@@ -28,6 +28,10 @@ class _JobsViewState extends State<JobsView> {
   StreamSubscription? _sub;
   Timer? _retry;
   Timer? _refresh; // catches what progress events miss: jobs added elsewhere, or failing before they ever run
+  final _pace = <String, double>{}; // speeds, smoothed for the time left
+  bool _lost = false; // the server can't be reached, for long enough to say so
+  DateTime? _heardAt;
+  Timer? _quiet, _failing;
 
   @override
   void initState() {
@@ -43,6 +47,8 @@ class _JobsViewState extends State<JobsView> {
     _sub?.cancel();
     _retry?.cancel();
     _refresh?.cancel();
+    _quiet?.cancel();
+    _failing?.cancel();
     _keys.dispose();
     _api.close();
     super.dispose();
@@ -50,18 +56,37 @@ class _JobsViewState extends State<JobsView> {
 
   String get _key => '${widget.server.url}|${widget.server.user}|jobs'; // per server and user
 
+  // The server answered, or sent progress (every second, also when nothing runs).
+  void _heard() {
+    _heardAt = DateTime.now();
+    _failing?.cancel();
+    _failing = null;
+    _quiet?.cancel();
+    _quiet = Timer(const Duration(seconds: 15), () {
+      _trouble();
+      _load();
+    });
+    if (_lost) setState(() => _lost = false);
+  }
+
+  // No answer. Short gaps are normal (Wi-Fi to mobile data), so it is said once it lasts.
+  void _trouble() => _failing ??= Timer(const Duration(seconds: 5), () => setState(() => _lost = true));
+
   Future<void> _load() async {
     try {
       final j = await _api.jobs();
       if (!mounted) return; // also after signing out: nothing may be saved any more
+      _heard();
       AppSettings.instance.saveList(_key, j.take(200).toList());
       setState(() {
         _jobs = j;
         _error = '';
       });
     } catch (e) {
+      if (!mounted) return;
       if (e is ApiError && e.status == 401) _refresh?.cancel(); // a dead token: stop asking until signed in again
-      if (mounted) setState(() => _error = e.toString());
+      _trouble();
+      setState(() => _error = e.toString());
     }
   }
 
@@ -69,11 +94,18 @@ class _JobsViewState extends State<JobsView> {
   void _listen() {
     _sub = _api.progress().listen(
       (p) {
+        if (!mounted) return;
+        _heard();
         final live = {for (final x in p) x['id'] as String: x};
+        _pace.removeWhere((id, _) => !live.containsKey(id));
+        for (final MapEntry(key: id, value: x) in live.entries) {
+          final rate = ((x['rate'] ?? 0) as num).toDouble();
+          _pace[id] = (_pace[id] ?? rate) * 0.9 + rate * 0.1;
+        }
         final changed =
             live.keys.toSet().difference(_live.keys.toSet()).isNotEmpty ||
             _live.keys.toSet().difference(live.keys.toSet()).isNotEmpty;
-        if (mounted) setState(() => _live = live);
+        setState(() => _live = live);
         if (changed) {
           _load();
           Api.filesChanged.value++; // a download started or finished: Media and Files show it without a refresh
@@ -88,6 +120,7 @@ class _JobsViewState extends State<JobsView> {
   }
 
   void _reconnect() {
+    _trouble();
     _retry = Timer(const Duration(seconds: 3), () {
       if (!mounted) return;
       _load();
@@ -210,37 +243,74 @@ class _JobsViewState extends State<JobsView> {
       focus: _keys,
       // Pasting anywhere on the page fills the link field, like a paste into it.
       bindings: {ctrl(LogicalKeyboardKey.keyV): () => _panel.currentState?.paste()},
-      child: RefreshIndicator(
-        onRefresh: _load,
-        child: FileDrop(
-          extensions: const {'torrent'},
-          label: (_) => 'Drop .torrent files to download them',
-          onDrop: (files, _) => _panel.currentState?.addTorrents(files),
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              AddPanel(key: _panel, api: _api, onAdded: _load),
-              ...items,
-            ],
+      child: Column(
+        children: [
+          if (_lost && _jobs != null) _lostStrip(),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _load,
+              child: FileDrop(
+                extensions: const {'torrent'},
+                label: (_) => 'Drop .torrent files to download them',
+                onDrop: (files, _) => _panel.currentState?.addTorrents(files),
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: [
+                    AddPanel(key: _panel, api: _api, onAdded: _load, jobs: () => _jobs ?? const []),
+                    ...items,
+                  ],
+                ),
+              ),
+            ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _lostStrip() {
+    final cs = Theme.of(context).colorScheme, at = _heardAt;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(12)),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off, color: cs.onErrorContainer),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                [
+                  "Can't reach your server. Trying again…",
+                  if (at != null) 'Last update ${TimeOfDay.fromDateTime(at).format(context)}.',
+                  'Downloads on the server continue without you.',
+                ].join(' '),
+                style: TextStyle(color: cs.onErrorContainer),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _tile(Map<String, dynamic> j) {
-    final p = _live[j['id']];
+    final p = _lost ? null : _live[j['id']]; // old speeds would look like current ones
     final done = (p?['done'] ?? j['done'] ?? 0) as num;
     final total = (p?['total'] ?? j['total'] ?? 0) as num;
     final state = j['state'] as String? ?? '';
-    final paused = j['want'] == 'paused';
+    final paused = j['want'] == 'paused', failed = state == 'failed';
+    final waiting = state == 'queued' && !paused;
     final cs = Theme.of(context).colorScheme;
     final parts = <String>[
       if (total > 0) '${fmtBytes(done)} of ${fmtBytes(total)}' else if (done > 0) fmtBytes(done),
       if (p != null && (p['rate'] ?? 0) > 0) '${fmtBytes(p['rate'])}/s',
+      if (p != null && state == 'downloading') ?timeLeft(total - done, _pace[j['id']] ?? 0),
       if (p != null && (p['peers'] ?? 0) > 0) '${p['peers']} peers',
       if ((p?['hint'] ?? '') != '') p!['hint'],
-      if ((j['error'] ?? '') != '') j['error'],
+      if ((j['error'] ?? '') != '') j['error'] else if (waiting) 'Waiting for a free slot',
     ];
     final (IconData kindIcon, Color kindColor) = switch (j['kind']) {
       'torrent' => (Icons.hub, const Color(0xFF4F8FD6)),
@@ -253,9 +323,15 @@ class _JobsViewState extends State<JobsView> {
       'seeding' => ('Seeding', cs.tertiaryContainer, cs.onTertiaryContainer),
       'failed' => ('Failed', cs.errorContainer, cs.onErrorContainer),
       _ when paused => ('Paused', cs.surfaceContainerHighest, cs.onSurfaceVariant),
-      'queued' => ('Queued', cs.surfaceContainerHighest, cs.onSurfaceVariant),
+      'queued' => ('Waiting', cs.surfaceContainerHighest, cs.onSurfaceVariant),
       _ => (
-        state.isEmpty ? '?' : '${state[0].toUpperCase()}${state.substring(1)}',
+        switch (state) {
+          'probing' => 'Checking the link',
+          'metadata' => 'Getting details',
+          'checking' => 'Checking files',
+          'uploading' => 'Uploading',
+          _ => 'Downloading',
+        },
         cs.primaryContainer,
         cs.onPrimaryContainer,
       ),
@@ -303,11 +379,17 @@ class _JobsViewState extends State<JobsView> {
                         ],
                       ],
                     ),
-                    if (state != 'done' && state != 'failed' && state != 'seeding')
+                    // Without a size the bar moves, so only while something happens.
+                    if (state != 'done' &&
+                        !failed &&
+                        state != 'seeding' &&
+                        !waiting &&
+                        (total > 0 || !paused && !_lost))
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: LinearProgressIndicator(
                           value: total > 0 ? done / total : null,
+                          color: _lost ? cs.outline : null,
                           borderRadius: BorderRadius.circular(4),
                           minHeight: 6,
                         ),
@@ -320,6 +402,15 @@ class _JobsViewState extends State<JobsView> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    if (failed)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton.icon(
+                          onPressed: () => _retryJob(j),
+                          icon: const Icon(Icons.refresh, size: 18),
+                          label: const Text('Retry'),
                         ),
                       ),
                   ],
@@ -339,18 +430,20 @@ class _JobsViewState extends State<JobsView> {
     );
   }
 
+  Future<void> _retryJob(Map<String, dynamic> j) => _act(() => _api.call('POST', '/v1/jobs/${j['id']}/resume'));
+
   // Desktop-style menu for a download: right click, long press or ⋮. The two download orders are tick options
   // that can be switched while it runs.
   void _jobMenu(Map<String, dynamic> j, Offset at) {
     final state = j['state'] as String? ?? '';
-    final paused = j['want'] == 'paused';
+    final paused = j['want'] == 'paused', failed = state == 'failed';
     final id = j['id'];
-    final canMode = (j['kind'] == 'torrent' || j['kind'] == 'web') && state != 'done' && state != 'seeding';
+    final canMode = (j['kind'] == 'torrent' || j['kind'] == 'web') && state != 'done' && state != 'seeding' && !failed;
     Future<void> mode(String m) => _act(() => _api.call('PUT', '/v1/jobs/$id/mode', {'mode': m}));
     showContextMenu(context, at, title: (j['name'] as String?)?.isNotEmpty == true ? j['name'] : j['source'], [
-      if (j['kind'] != 'copy' && state != 'failed')
-        MenuAction('Play', icon: Icons.play_arrow, onTap: () => _playJob(j)),
-      if (state != 'done')
+      if (failed) MenuAction('Retry', icon: Icons.refresh, onTap: () => _retryJob(j)),
+      if (j['kind'] != 'copy' && !failed) MenuAction('Play', icon: Icons.play_arrow, onTap: () => _playJob(j)),
+      if (state != 'done' && !failed)
         MenuAction(
           paused ? 'Resume' : 'Pause',
           icon: paused ? Icons.play_circle_outline : Icons.pause_circle_outline,
@@ -383,6 +476,16 @@ class _JobsViewState extends State<JobsView> {
       MenuAction('Remove…', icon: Icons.delete_outline, danger: true, onTap: () => _remove(j)),
     ]);
   }
+}
+
+/// "about 5 min left", or null when it can't be told (size unknown, or nothing arriving).
+String? timeLeft(num bytes, num perSecond) {
+  if (bytes <= 0 || perSecond < 1) return null;
+  final m = (bytes / perSecond / 60).round();
+  if (m < 1) return 'less than a minute left';
+  if (m < 60) return 'about $m min left';
+  if (m >= 24 * 60) return 'more than a day left';
+  return 'about ${m ~/ 60} h${m % 60 == 0 ? '' : ' ${m % 60} min'} left';
 }
 
 String fmtBytes(num n) {
