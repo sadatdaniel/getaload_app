@@ -42,6 +42,7 @@ class _ServerScreenState extends State<ServerScreen> {
     _loadLeftovers();
     _loadAddons();
     _loadSubtitles();
+    _loadPlayback();
   }
 
   @override
@@ -320,6 +321,23 @@ class _ServerScreenState extends State<ServerScreen> {
     } catch (_) {}
   }
 
+  bool? _convert; // whether the server converts pictures for browsers; null: not known (or an older server)
+  Future<void> _loadPlayback() async {
+    try {
+      final on = (await _api.call('GET', '/v1/playback'))['convert'] == true;
+      if (mounted) setState(() => _convert = on);
+    } catch (_) {} // the row stays hidden
+  }
+
+  Future<void> _setConvert(bool on) async {
+    try {
+      await _admin.call('PUT', '/v1/playback', {'convert': on});
+    } catch (e) {
+      _toast(e.toString());
+    }
+    _loadPlayback();
+  }
+
   Future<void> _setSubtitles(bool on) async {
     try {
       await _admin.call('PUT', '/v1/subtitles/settings', {'search': on});
@@ -537,6 +555,14 @@ class _ServerScreenState extends State<ServerScreen> {
                   title: 'Subtitle search',
                   subtitle: 'The server asks Cinemeta and OpenSubtitles when someone searches.',
                   trailing: Switch(value: _subtitles!, onChanged: _setSubtitles),
+                ),
+              if (admin && _convert != null)
+                SettingsRow(
+                  title: 'Convert videos for browsers',
+                  subtitle:
+                      'For video a browser can\'t show, such as HEVC in Firefox. Keeps the server\'s processor busy '
+                      'while someone watches; the apps never need it.',
+                  trailing: Switch(value: _convert!, onChanged: _setConvert),
                 ),
               SettingsRow(
                 title: 'Address',

@@ -13,6 +13,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'browser_play.dart';
+import 'browser_video.dart' if (dart.library.js_interop) 'browser_video_web.dart';
 import 'files.dart' show pickFolder;
 import 'media.dart';
 import 'player_subs.dart';
@@ -105,6 +107,74 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!_rotatedByHand && w != null && h != null && w > 0 && h > 0) _orient(w > h);
   }
 
+  // ---- in a browser: the file itself, or a stream the server repackages (browser_play.dart) ----
+  final _web = BrowserVideo();
+  Map? _info; // what is inside the video; null: not known (no ffmpeg on the server, still downloading, in an archive)
+  int _sound = 0; // the sound track, for videos with several
+  List<WebSource> _sources = const [];
+  WebSource? _source;
+  bool _switching = false;
+  static final _undecodable = <String>{}; // codecs this browser failed on, so the next episode starts right away
+
+  Future<void> _openWeb(Duration? start) async {
+    await _web.attach(_player.handle);
+    _info = null;
+    if (_path != null && _web.streams) {
+      try {
+        _info = await _api!.call('GET', '/v1/fs/video?path=${Uri.encodeQueryComponent(_path!)}') as Map;
+      } catch (_) {} // the file itself, then
+    }
+    _sound = _info == null ? 0 : pickSound(soundsOf(_info!), _s.preferredLanguages);
+    await _webFrom(start);
+  }
+
+  Future<void> _webFrom(Duration? start) async {
+    _sources = _info == null ? const [WebSource('file')] : webSources(_info!, _sound, _web.can, _undecodable);
+    await _webNext(start);
+  }
+
+  // The next way to play it; none left: say why.
+  Future<void> _webNext(Duration? start) async {
+    final reason = _web.errorText;
+    if (_sources.isEmpty) {
+      _web.stop();
+      if (mounted) setState(() => _error = webProblem(_info, reason));
+      return;
+    }
+    final s = _source = _sources.first;
+    _sources = _sources.sublist(1);
+    if (s.kind == 'file') {
+      _web.stop();
+      return _player.open(Media(_item.url, start: start));
+    }
+    final raw = (await _api!.signedPath(_path!)).toString();
+    final url = _web.stream(
+      '${raw.replaceFirst('/v1/raw/', '/v1/play/')}&a=$_sound${s.kind == 'convert' ? '&convert=1' : ''}',
+      s.type,
+      (_info!['duration'] as num).toDouble(),
+      (start ?? Duration.zero).inMilliseconds / 1000,
+    );
+    await _player.open(Media(url)); // the stream starts at the resume point by itself
+  }
+
+  Future<void> _webError() async {
+    final code = _web.errorCode, codec = (_info?['video'] as Map?)?['codec'] as String?;
+    // Without a code the browser only says that a load was replaced, or that it waits for a click.
+    if (code == 0 || _switching || !mounted) return;
+    _switching = true;
+    if (code == 3 && codec != null && codec != 'h264' && _source?.kind != 'convert') {
+      _undecodable.add(codec);
+      _sources = _sources.where((s) => s.kind == 'convert').toList();
+    }
+    final at = _player.state.position;
+    try {
+      await _webNext(_pending ?? (at > Duration.zero ? at : null));
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+    _switching = false;
+  }
+
   // The server the item is on, and its path there (null: a stream or a file on the phone, nothing can be saved).
   late final Api? _api = widget.item.via == null ? null : Api(widget.item.via!);
   String? get _path => (_item.source['archive'] ?? '').isEmpty && _api != null ? _item.source['path'] : null;
@@ -132,6 +202,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   // mpv also reports errors it recovers from (a damaged audio packet it skips), so an error is only shown when
   // playback has not moved on two seconds later.
   void _onError(String e) {
+    if (kIsWeb) return unawaited(_webError());
     final at = _player.state.position;
     Timer(const Duration(seconds: 2), () {
       if (mounted && (!_player.state.playing || _player.state.position == at)) setState(() => _error = e);
@@ -145,6 +216,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _statTimer?.cancel();
     _save(force: true);
     _subs.dispose();
+    _web.close();
     _api?.close();
     _player.dispose();
     if (_madeFull) defaultExitNativeFullscreen();
@@ -170,8 +242,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final start = await WatchSync.position(_item) ?? _s.position(_item.id);
     _pending = start;
     _openedAt = DateTime.now();
-    final url = await LocalProxy.instance.wrap(_item.url, _item.via);
-    await _player.open(Media(url, httpHeaders: _item.headers, start: start));
+    if (kIsWeb) {
+      await _openWeb(start);
+    } else {
+      final url = await LocalProxy.instance.wrap(_item.url, _item.via);
+      await _player.open(Media(url, httpHeaders: _item.headers, start: start));
+    }
     try {
       await _subs.open(_item);
     } catch (e) {
@@ -723,6 +799,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 onSelected: (_) => _player.setAudioTrack(t).then((_) => set(() {})),
                               ),
                           ]),
+                        if (_info != null && soundsOf(_info!).length > 1)
+                          _section('Audio', [
+                            for (final (i, s) in soundsOf(_info!).indexed)
+                              ChoiceChip(
+                                label: Text(soundName(s, i)),
+                                selected: _sound == i,
+                                onSelected: (_) {
+                                  _sound = i;
+                                  set(() {});
+                                  _webFrom(_player.state.position).catchError((e) => _toast(e.toString()));
+                                },
+                              ),
+                          ]),
                         if (video.length > 1)
                           _section('Video', [
                             for (final t in video)
@@ -1004,7 +1093,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               child: Padding(
                                 padding: const EdgeInsets.all(12),
                                 child: Text(
-                                  "Can't play this: $_error. Try \"Open with\" or the software decoder.",
+                                  kIsWeb
+                                      ? _error
+                                      : "Can't play this: $_error. Try \"Open with\" or the software decoder.",
                                   style: const TextStyle(color: Colors.white),
                                 ),
                               ),

@@ -233,10 +233,16 @@ class Api {
 
   /// A link that needs no token (for players, the browser, other apps), valid for [ttl].
   /// For an archive entry the link signs the archive and names the entry.
+  /// A link to a file by its path, for players that can't send a token.
+  Future<Uri> signedPath(String path, {Duration ttl = const Duration(hours: 6)}) async {
+    final r = await call('POST', '/v1/fs/sign', {'path': path, 'ttlSeconds': ttl.inSeconds});
+    return uri('/v1/raw/${_p(path)}?${(r['url'] as String).split('?').last}'); // the server leaves the path unescaped
+  }
+
   Future<Uri> signedUrl(FileEntry e, {Duration ttl = const Duration(hours: 6)}) async {
-    final r = await call('POST', '/v1/fs/sign', {'path': e.archive ?? e.path, 'ttlSeconds': ttl.inSeconds});
-    final q = (r['url'] as String).split('?').last; // exp=..&sig=.. (the server leaves the path unescaped)
-    if (e.archive == null) return uri('/v1/raw/${_p(e.path)}?$q');
+    if (e.archive == null) return signedPath(e.path, ttl: ttl);
+    final r = await call('POST', '/v1/fs/sign', {'path': e.archive, 'ttlSeconds': ttl.inSeconds});
+    final q = (r['url'] as String).split('?').last;
     return uri('/v1/archive/raw/${_p(e.archive!)}?$q&entry=${_q(e.path)}');
   }
 
