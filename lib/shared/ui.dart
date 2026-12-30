@@ -6,6 +6,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/device.dart';
+import '../core/problem.dart';
+import 'window.dart';
+
+/// One short message at the bottom of the screen. An error (anything but text) is put into plain words.
+void say(BuildContext context, Object what, {SnackBarAction? action}) {
+  if (!context.mounted) return;
+  final text = what is String ? what : explain(what).text;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), action: action, persist: false));
+}
+
+/// [say] for a screen that may have been closed meanwhile.
+mixin Says<T extends StatefulWidget> on State<T> {
+  void tell(Object what) => mounted ? say(context, what) : null;
+}
 
 /// One row of a context menu. [checked] draws a check mark (for choices such as download mode).
 class MenuAction {
@@ -26,8 +40,69 @@ class MenuAction {
       divider = true;
 }
 
-/// Opens a compact desktop-style context menu at [at] (global position): right click, long press or a ⋮ button.
+// Whether the last press was a finger's. Not decided by the device: a tablet can have a mouse, a laptop a touch screen.
+bool _finger = !isDesktop, _watching = false;
+
+void _press(PointerEvent e) =>
+    e is PointerDownEvent ? _finger = e.kind == PointerDeviceKind.touch || e.kind == PointerDeviceKind.stylus : null;
+
+/// Call at start, so menus know whether they are opened by a finger or a mouse.
+void watchPresses() {
+  if (!_watching) GestureBinding.instance.pointerRouter.addGlobalRoute(_press);
+  _watching = true;
+}
+
+// Fingers get a sheet at the bottom with rows they can hit, in reach of the thumb.
+Future<void> _menuSheet(BuildContext context, List<MenuAction> items, String? title) async {
+  final cs = Theme.of(context).colorScheme;
+  final chosen = await showModalBottomSheet<MenuAction>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true, // as tall as its rows, not half the screen
+    useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 560),
+    builder: (c) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w600, color: cs.onSurfaceVariant),
+              ),
+            ),
+          for (final a in items)
+            if (a.divider)
+              const Divider(height: 9, indent: 20, endIndent: 20)
+            else
+              ListTile(
+                minTileHeight: 48,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                leading: a.checked
+                    ? Icon(Icons.check, color: cs.primary)
+                    : a.icon == null
+                    ? const SizedBox(width: 24)
+                    : Icon(a.icon, color: a.danger ? cs.error : cs.onSurfaceVariant),
+                title: Text(a.label, style: TextStyle(color: a.danger ? cs.error : null)),
+                selected: a.checked,
+                selectedColor: cs.onSurface,
+                onTap: () => Navigator.pop(c, a),
+              ),
+        ],
+      ),
+    ),
+  );
+  chosen?.onTap?.call();
+}
+
+/// Opens the menu of an item: compact at [at] (global position) for a mouse, a sheet for fingers. By right click, long
+/// press or a ⋮ button.
 Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> items, {String? title}) async {
+  if (_finger) return _menuSheet(context, items, title);
   final cs = Theme.of(context).colorScheme;
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
   final pos = RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size);
@@ -69,7 +144,7 @@ Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> i
         else
           PopupMenuItem<int>(
             value: i,
-            height: isDesktop ? 34 : 48, // a finger needs more room than a mouse
+            height: 34,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               children: [
@@ -83,13 +158,9 @@ Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> i
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    a.label,
-                    style: TextStyle(fontSize: isDesktop ? 13.5 : 15, color: a.danger ? cs.error : cs.onSurface),
-                  ),
+                  child: Text(a.label, style: TextStyle(fontSize: 13.5, color: a.danger ? cs.error : cs.onSurface)),
                 ),
-                if (a.shortcut != null && isDesktop)
-                  Text(a.shortcut!, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                if (a.shortcut != null) Text(a.shortcut!, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
               ],
             ),
           ),
@@ -311,32 +382,88 @@ class Choice<T> extends StatelessWidget {
   );
 }
 
-/// A centered popup with a title and a close button (not an Android-style bottom sheet), on phones and big
-/// screens alike.
-Future<void> showPopup(BuildContext context, String title, WidgetBuilder content) => showDialog(
-  context: context,
-  builder: (c) => Dialog(
-    insetPadding: const EdgeInsets.all(24),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(title, style: Theme.of(c).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                ),
-                IconButton(onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close), tooltip: 'Close'),
-              ],
-            ),
+/// Something to choose or look at: a sheet from the bottom in small windows, a dialog in others. [builder] returns a
+/// [Panel]. (To confirm something, use [confirm].)
+Future<T?> showPanel<T>(BuildContext context, WidgetBuilder builder) => WindowSize.of(context).compact
+    ? showModalBottomSheet<T>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (c) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom), // stays above the keyboard
+          child: SafeArea(child: builder(c)),
+        ),
+      )
+    : showDialog<T>(
+        context: context,
+        builder: (c) => Dialog(
+          insetPadding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+            child: Padding(padding: const EdgeInsets.only(top: 12), child: builder(c)),
           ),
-          Flexible(child: content(c)),
-        ],
+        ),
+      );
+
+/// Title, contents that scroll by themselves, and buttons that always stay in view.
+class Panel extends StatelessWidget {
+  final String title;
+  final Widget content;
+  final List<Widget> actions;
+  const Panel({super.key, required this.title, required this.content, this.actions = const []});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Close'),
+          ],
+        ),
       ),
+      Flexible(child: content),
+      if (actions.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: OverflowBar(alignment: MainAxisAlignment.end, spacing: 8, overflowSpacing: 8, children: actions),
+        ),
+    ],
+  );
+}
+
+Future<void> showPopup(BuildContext context, String title, WidgetBuilder content) =>
+    showPanel(context, (c) => Panel(title: title, content: content(c)));
+
+/// The original text of an error, to read or to copy for someone who can help.
+Future<void> showDetails(BuildContext context, String text) => showPopup(
+  context,
+  'Details',
+  (c) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SelectableText(text),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+          icon: const Icon(Icons.copy, size: 18),
+          label: const Text('Copy'),
+        ),
+      ],
     ),
   ),
 );
@@ -439,7 +566,7 @@ class _FileDropState extends State<FileDrop> {
           }
         } catch (e) {
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('The file could not be read: $e')));
+            say(context, 'The file could not be read: $e');
           }
           return;
         }

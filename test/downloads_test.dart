@@ -8,6 +8,7 @@ import 'package:getaload/core/format.dart';
 import 'package:getaload/core/api.dart';
 import 'package:getaload/shared/jobs.dart';
 import 'package:getaload/core/settings.dart';
+import 'package:getaload/state/place.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> job(String id, String state, {String error = ''}) => {
@@ -74,6 +75,7 @@ void main() {
         home: Scaffold(
           body: JobsView(
             server: Server(url: 'http://127.0.0.1:${server.port}', token: 't', name: 'Home', user: 'Maya'),
+            place: Place(),
           ),
         ),
       ),
@@ -116,7 +118,10 @@ void main() {
     await show(t);
     await add(t, 'http://files.test/good.zip http://files.test/bad.zip');
     expect(field(t), 'http://files.test/bad.zip');
-    expect(find.text('1 of 2 not added: unsupported source'), findsOneWidget);
+    expect(
+      find.text("1 of 2 not added: This can't be downloaded. Use a web link, a magnet link or a .torrent file."),
+      findsOneWidget,
+    );
     await add(t, 'http://files.test/good.zip');
     expect(field(t), '');
     expect(find.textContaining('not added'), findsNothing);

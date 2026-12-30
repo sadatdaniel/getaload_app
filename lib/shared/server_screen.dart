@@ -24,7 +24,7 @@ class ServerScreen extends StatefulWidget {
   State<ServerScreen> createState() => _ServerScreenState();
 }
 
-class _ServerScreenState extends State<ServerScreen> {
+class _ServerScreenState extends State<ServerScreen> with Says {
   late final Api _api = Api(widget.server);
   late final Api _admin = Api(widget.server.asAdmin); // server-wide changes take the admin key
   String _version = '';
@@ -123,7 +123,7 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       await _api.call('DELETE', '/v1/me/drive');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _load();
   }
@@ -158,9 +158,9 @@ class _ServerScreenState extends State<ServerScreen> {
         'clientId': id.text.trim(),
         'clientSecret': sec.text.trim(),
       });
-      _toast('Saved. Each person can now connect their own Drive.');
+      tell('Saved. Each person can now connect their own Drive.');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _load();
   }
@@ -184,17 +184,13 @@ class _ServerScreenState extends State<ServerScreen> {
           _poll?.cancel();
           if (!mounted) return;
           setState(() => _signin = null);
-          _toast(st['state'] == 'done' ? 'Google Drive connected' : 'Sign-in failed: ${st['error'] ?? ''}');
+          tell(st['state'] == 'done' ? 'Google Drive connected' : 'Sign-in failed: ${st['error'] ?? ''}');
           _load();
         } catch (_) {}
       });
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
-  }
-
-  void _toast(String m) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
   Future<void> _rename() async {
@@ -236,11 +232,11 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       final c = await _api.call('GET', '/v1/update${now ? '?refresh=true' : ''}') as Map<String, dynamic>;
       if (mounted) setState(() => _update = c);
-      if (now && c['available'] != true) _toast('The server is up to date (${c['current']})');
+      if (now && c['available'] != true) tell('The server is up to date (${c['current']})');
       // Asked by a tap and one is there: straight to "Update to ...?", not a second button to find.
       if (now && c['available'] == true && widget.server.admin && mounted) await _applyUpdate();
     } catch (e) {
-      if (now) _toast(e.toString());
+      if (now) tell(e);
     }
   }
 
@@ -251,7 +247,7 @@ class _ServerScreenState extends State<ServerScreen> {
       await _admin.call('PUT', '/v1/update/auto', {'auto': on});
       if (mounted) setState(() => _update = {...?_update, 'auto': on});
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
   }
 
@@ -278,7 +274,7 @@ class _ServerScreenState extends State<ServerScreen> {
         try {
           final h = await _api.call('GET', '/v1/health');
           if (h['version'] == latest) {
-            _toast('Updated to $latest');
+            tell('Updated to $latest');
             _load();
             _checkUpdate();
             break;
@@ -286,7 +282,7 @@ class _ServerScreenState extends State<ServerScreen> {
         } catch (_) {} // restarting
       }
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     if (mounted) setState(() => _updating = false);
   }
@@ -334,7 +330,7 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       await _admin.call('PUT', '/v1/playback', {'convert': on});
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _loadPlayback();
   }
@@ -343,7 +339,7 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       await _admin.call('PUT', '/v1/subtitles/settings', {'search': on});
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _loadSubtitles();
   }
@@ -352,7 +348,7 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       await _admin.call('PUT', '/v1/addons/enabled', {'enabled': on});
     } catch (e) {
-      _toast(e.toString()); // e.g. this device's token is not admin
+      tell(e); // e.g. this device's token is not admin
     }
     _loadAddons();
   }
@@ -366,7 +362,7 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       final a = await _admin.call('POST', '/v1/addons', {'url': url.trim()});
       _addonUrl.clear();
-      _toast('Added ${a['manifest']?['name'] ?? 'the add-on'}');
+      tell('Added ${a['manifest']?['name'] ?? 'the add-on'}');
     } on ApiError catch (e) {
       // Many add-ons refuse cloud servers; offer to ask them from this phone instead.
       if (e.message.contains('refused this server') && mounted) {
@@ -380,7 +376,7 @@ class _ServerScreenState extends State<ServerScreen> {
         );
         if (ok) await _addFromPhone(url.trim());
       } else {
-        _toast(e.toString());
+        tell(e);
       }
     }
     _loadAddons();
@@ -393,9 +389,9 @@ class _ServerScreenState extends State<ServerScreen> {
       final m = await PhoneAddons.manifest(base); // the phone must reach it, or there is no point
       await _admin.call('POST', '/v1/addons', {'url': base, 'phone': true});
       _addonUrl.clear();
-      _toast('Added ${m['name']} (asked from this phone)');
+      tell('Added ${m['name']} (asked from this phone)');
     } catch (e) {
-      _toast('This phone cannot load it either: $e');
+      tell('This phone cannot load it either: $e');
     }
   }
 
@@ -404,7 +400,7 @@ class _ServerScreenState extends State<ServerScreen> {
       if (phone) await PhoneAddons.manifest(url);
       await _admin.call('PUT', '/v1/addons/phone', {'url': url, 'phone': phone});
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _loadAddons();
   }
@@ -437,7 +433,7 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       await _admin.call('PUT', '/v1/addons/state', {'url': url, 'enabled': on});
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _loadAddons();
   }
@@ -446,7 +442,7 @@ class _ServerScreenState extends State<ServerScreen> {
     try {
       await _admin.call('DELETE', '/v1/addons?url=${Uri.encodeQueryComponent(url)}');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _loadAddons();
   }
@@ -467,9 +463,9 @@ class _ServerScreenState extends State<ServerScreen> {
   Future<void> _cleanup() async {
     try {
       final r = await _api.call('POST', '/v1/cleanup') as Map<String, dynamic>;
-      _toast('Freed ${fmtBytes(r['bytes'] ?? 0)}');
+      tell('Freed ${fmtBytes(r['bytes'] ?? 0)}');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _loadLeftovers();
     _loadAddons();

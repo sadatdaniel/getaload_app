@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../core/format.dart';
 import 'add.dart';
 import '../core/api.dart';
+import '../core/problem.dart';
+import '../state/place.dart';
 import '../core/settings.dart';
 import 'launch.dart';
 import 'media.dart';
@@ -16,12 +18,13 @@ import 'ui.dart';
 
 class JobsView extends StatefulWidget {
   final Server server;
-  const JobsView({super.key, required this.server});
+  final Place place; // for what helps: signing in to a site, connecting Drive
+  const JobsView({super.key, required this.server, required this.place});
   @override
   State<JobsView> createState() => _JobsViewState();
 }
 
-class _JobsViewState extends State<JobsView> {
+class _JobsViewState extends State<JobsView> with Says {
   late final Api _api = Api(widget.server);
   List<Map<String, dynamic>>? _jobs;
   Map<String, Map<String, dynamic>> _live = {};
@@ -87,7 +90,7 @@ class _JobsViewState extends State<JobsView> {
       if (!mounted) return;
       if (e is ApiError && e.status == 401) _refresh?.cancel(); // a dead token: stop asking until signed in again
       _trouble();
-      setState(() => _error = e.toString());
+      setState(() => _error = explain(e).text);
     }
   }
 
@@ -113,7 +116,7 @@ class _JobsViewState extends State<JobsView> {
         }
       },
       onError: (e) => e is ApiError && e.status == 401
-          ? setState(() => _error = e.toString())
+          ? setState(() => _error = explain(e).text)
           : _reconnect(), // a dead token: stop retrying
       onDone: _reconnect,
       cancelOnError: true,
@@ -135,7 +138,7 @@ class _JobsViewState extends State<JobsView> {
       await _load();
       Api.filesChanged.value++;
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      tell(e);
     }
   }
 
@@ -172,7 +175,7 @@ class _JobsViewState extends State<JobsView> {
       );
       if (mounted) await play(context, item);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      tell(e);
     }
   }
 
@@ -304,6 +307,7 @@ class _JobsViewState extends State<JobsView> {
     final state = j['state'] as String? ?? '';
     final paused = j['want'] == 'paused', failed = state == 'failed';
     final waiting = state == 'queued' && !paused;
+    final problem = (j['error'] ?? '') == '' ? null : explain(j['error']);
     final cs = Theme.of(context).colorScheme;
     final parts = <String>[
       if (total > 0) '${fmtBytes(done)} of ${fmtBytes(total)}' else if (done > 0) fmtBytes(done),
@@ -311,7 +315,7 @@ class _JobsViewState extends State<JobsView> {
       if (p != null && state == 'downloading') ?timeLeft(total - done, _pace[j['id']] ?? 0),
       if (p != null && (p['peers'] ?? 0) > 0) '${p['peers']} peers',
       if ((p?['hint'] ?? '') != '') p!['hint'],
-      if ((j['error'] ?? '') != '') j['error'] else if (waiting) 'Waiting for a free slot',
+      if (problem != null) problem.text else if (waiting) 'Waiting for a free slot',
     ];
     final (IconData kindIcon, Color kindColor) = switch (j['kind']) {
       'torrent' => (Icons.hub, const Color(0xFF4F8FD6)),
@@ -408,10 +412,35 @@ class _JobsViewState extends State<JobsView> {
                     if (failed)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: OutlinedButton.icon(
-                          onPressed: () => _retryJob(j),
-                          icon: const Icon(Icons.refresh, size: 18),
-                          label: const Text('Retry'),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => _retryJob(j),
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: const Text('Retry'),
+                            ),
+                            if (problem?.fix case final fix?)
+                              TextButton(
+                                onPressed: () => widget.place.go([
+                                  'settings',
+                                  switch (fix) {
+                                    Fix.signInToSite => 'adding',
+                                    Fix.connectDrive => 'drive',
+                                  },
+                                ]),
+                                child: Text(switch (fix) {
+                                  Fix.signInToSite => 'Sign in to the site…',
+                                  Fix.connectDrive => 'Connect Google Drive…',
+                                }),
+                              ),
+                            if ((problem?.details ?? '').isNotEmpty)
+                              TextButton(
+                                onPressed: () => showDetails(context, problem!.details),
+                                child: const Text('Details'),
+                              ),
+                          ],
                         ),
                       ),
                   ],

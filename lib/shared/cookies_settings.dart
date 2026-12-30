@@ -35,7 +35,7 @@ class CookieSettings extends StatefulWidget {
   State<CookieSettings> createState() => _CookieSettingsState();
 }
 
-class _CookieSettingsState extends State<CookieSettings> {
+class _CookieSettingsState extends State<CookieSettings> with Says {
   late final Api _api = Api(widget.server);
   List<Map<String, dynamic>>? _sites;
 
@@ -56,10 +56,6 @@ class _CookieSettingsState extends State<CookieSettings> {
       final l = ((await _api.call('GET', '/v1/cookies')) as List? ?? []).cast<Map<String, dynamic>>();
       if (mounted) setState(() => _sites = l);
     } catch (_) {}
-  }
-
-  void _toast(String m) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
   Future<void> _import() async {
@@ -91,9 +87,9 @@ class _CookieSettingsState extends State<CookieSettings> {
     if (!ok) return;
     try {
       final r = await _api.call('POST', '/v1/cookies', {'domain': domain.text.trim(), 'content': text});
-      _toast('${r['imported']} cookies saved for ${domain.text.trim()}');
+      tell('${r['imported']} cookies saved for ${domain.text.trim()}');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _load();
   }
@@ -119,7 +115,7 @@ class _CookieSettingsState extends State<CookieSettings> {
         builder: (_) => SiteSignInScreen(server: widget.server, domain: d),
       ),
     );
-    if (msg != null) _toast(msg);
+    if (msg != null) tell(msg);
     _load();
   }
 
@@ -127,7 +123,7 @@ class _CookieSettingsState extends State<CookieSettings> {
     try {
       await _api.call('DELETE', '/v1/cookies/${Uri.encodeComponent(domain)}');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
     _load();
   }

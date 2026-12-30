@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../core/format.dart';
 import '../core/api.dart';
+import '../core/problem.dart';
 import 'file_actions.dart';
 import 'media.dart';
 import 'launch.dart';
@@ -21,7 +22,7 @@ class MediaView extends StatefulWidget {
   State<MediaView> createState() => _MediaViewState();
 }
 
-class _MediaViewState extends State<MediaView> {
+class _MediaViewState extends State<MediaView> with Says {
   static final _cache = <String, List<FileEntry>>{}; // per server: shown at once, refreshed in the background
   late final Api _api = Api(widget.server);
   List<FileEntry>? _items;
@@ -65,11 +66,9 @@ class _MediaViewState extends State<MediaView> {
         _error = '';
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = explain(e).text);
     }
   }
-
-  void _toast(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   String _parent(String p) => p.lastIndexOf('/') <= 0 ? '/' : p.substring(0, p.lastIndexOf('/'));
 
@@ -90,7 +89,7 @@ class _MediaViewState extends State<MediaView> {
             : Playlist(length: media.length, index: i, open: (n) => serverPlayable(_api, media[n], siblings)),
       );
     } catch (x) {
-      _toast(x.toString());
+      tell(x);
     }
   }
 
@@ -100,7 +99,7 @@ class _MediaViewState extends State<MediaView> {
     final src = p.source;
     if (src['server'] == null) return play(context, p);
     final srv = widget.servers.list.where((s) => s.url == src['server']).firstOrNull;
-    if (srv == null) return _toast('That server was removed from this phone.');
+    if (srv == null) return tell('That server was removed from this phone.');
     final archive = (src['archive'] ?? '').isEmpty ? null : src['archive'];
     final e = FileEntry(name: p.title, path: src['path']!, archive: archive);
     if (srv.url == widget.server.url) return _play(e);
@@ -110,7 +109,7 @@ class _MediaViewState extends State<MediaView> {
       final fresh = await serverPlayable(api, e, siblings);
       if (mounted) await play(context, fresh);
     } catch (x) {
-      _toast(x.toString());
+      tell(x);
     } finally {
       api.close();
     }

@@ -14,6 +14,7 @@ import 'shared/discover.dart';
 import 'shared/pair.dart';
 import 'shared/settings_screen.dart';
 import 'shared/theme.dart';
+import 'shared/ui.dart';
 import 'shared/updates.dart';
 import 'shared/window.dart';
 import 'state/place.dart';
@@ -55,6 +56,7 @@ class _AppState extends State<App> {
   @override
   void initState() {
     super.initState();
+    watchPresses();
     Api.refused.addListener(_refused);
   }
 

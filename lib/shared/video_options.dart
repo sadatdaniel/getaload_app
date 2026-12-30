@@ -48,9 +48,9 @@ Future<Map<String, dynamic>?> askVideoOptions(BuildContext context, Map<String, 
     return size > 0 ? '$name · ≈${fmtBytes(size)}' : name;
   }
 
-  return showDialog<Map<String, dynamic>>(
-    context: context,
-    builder: (c) => StatefulBuilder(
+  return showPanel<Map<String, dynamic>>(
+    context,
+    (c) => StatefulBuilder(
       builder: (c, set) {
         Widget section(String title, Widget child) => Padding(
           padding: const EdgeInsets.only(top: 16),
@@ -64,91 +64,89 @@ Future<Map<String, dynamic>?> askVideoOptions(BuildContext context, Map<String, 
           ),
         );
         final dur = (media['duration'] as num?)?.round() ?? 0;
-        return AlertDialog(
-          title: Text(media['title'] ?? 'Video', maxLines: 2, overflow: TextOverflow.ellipsis),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (dur > 0 || media['extractor'] != null)
-                    Text(
-                      [
-                        if (media['extractor'] != null) media['extractor'],
-                        if (dur > 0) '${dur ~/ 60}:${(dur % 60).toString().padLeft(2, '0')}',
-                      ].join(' · '),
-                      style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant),
-                    ),
+        return Panel(
+          title: media['title'] ?? 'Video',
+          content: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (dur > 0 || media['extractor'] != null)
+                  Text(
+                    [
+                      if (media['extractor'] != null) media['extractor'],
+                      if (dur > 0) '${dur ~/ 60}:${(dur % 60).toString().padLeft(2, '0')}',
+                    ].join(' · '),
+                    style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant),
+                  ),
+                section(
+                  'Download',
+                  Choice<bool>(
+                    options: const [(false, 'Video'), (true, 'Audio only')],
+                    value: audio,
+                    onChanged: (v) => set(() => audio = v),
+                  ),
+                ),
+                if (!audio) ...[
                   section(
-                    'Download',
-                    Choice<bool>(
-                      options: const [(false, 'Video'), (true, 'Audio only')],
-                      value: audio,
-                      onChanged: (v) => set(() => audio = v),
+                    'Quality',
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (v, name, h) in qualities)
+                          ChoiceChip(
+                            label: Text(label(name, h)),
+                            selected: quality == v,
+                            showCheckmark: false,
+                            onSelected: (_) => set(() => quality = v),
+                          ),
+                      ],
                     ),
                   ),
-                  if (!audio) ...[
-                    section(
-                      'Quality',
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final (v, name, h) in qualities)
-                            ChoiceChip(
-                              label: Text(label(name, h)),
-                              selected: quality == v,
-                              showCheckmark: false,
-                              onSelected: (_) => set(() => quality = v),
-                            ),
-                        ],
-                      ),
+                  section(
+                    'Format',
+                    Choice<String>(
+                      options: const [('mp4', 'MP4 (plays everywhere)'), ('mkv', 'MKV')],
+                      value: container,
+                      onChanged: (v) => set(() => container = v),
                     ),
-                    section(
-                      'Format',
-                      Choice<String>(
-                        options: const [('mp4', 'MP4 (plays everywhere)'), ('mkv', 'MKV')],
-                        value: container,
-                        onChanged: (v) => set(() => container = v),
-                      ),
-                    ),
-                    section(
-                      'Subtitles',
-                      subtitles.isEmpty
-                          ? const Text('This video has none.')
-                          : Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final l in subtitles)
-                                  FilterChip(
-                                    label: Text(l),
-                                    selected: subs.contains(l),
-                                    onSelected: (on) => set(() => on ? subs.add(l) : subs.remove(l)),
-                                  ),
-                              ],
-                            ),
-                    ),
-                  ] else
-                    section(
-                      'Audio format',
-                      Choice<String>(
-                        options: const [('m4a', 'M4A'), ('opus', 'Opus'), ('mp3', 'MP3')],
-                        value: audioFormat,
-                        onChanged: (v) => set(() => audioFormat = v),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: !ask,
-                    onChanged: (v) => set(() => ask = v != true),
-                    title: const Text('Don\'t ask again (use these choices)'),
                   ),
-                ],
-              ),
+                  section(
+                    'Subtitles',
+                    subtitles.isEmpty
+                        ? const Text('This video has none.')
+                        : Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final l in subtitles)
+                                FilterChip(
+                                  label: Text(l),
+                                  selected: subs.contains(l),
+                                  onSelected: (on) => set(() => on ? subs.add(l) : subs.remove(l)),
+                                ),
+                            ],
+                          ),
+                  ),
+                ] else
+                  section(
+                    'Audio format',
+                    Choice<String>(
+                      options: const [('m4a', 'M4A'), ('opus', 'Opus'), ('mp3', 'MP3')],
+                      value: audioFormat,
+                      onChanged: (v) => set(() => audioFormat = v),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: !ask,
+                  onChanged: (v) => set(() => ask = v != true),
+                  title: const Text('Don\'t ask again (use these choices)'),
+                ),
+              ],
             ),
           ),
           actions: [

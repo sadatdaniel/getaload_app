@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/api.dart';
+import 'ui.dart';
 
 const _channel = MethodChannel('getaload/system');
 
@@ -33,7 +34,7 @@ class SiteSignInScreen extends StatefulWidget {
   State<SiteSignInScreen> createState() => _SiteSignInScreenState();
 }
 
-class _SiteSignInScreenState extends State<SiteSignInScreen> {
+class _SiteSignInScreenState extends State<SiteSignInScreen> with Says {
   WebViewController? _web;
   bool _busy = false;
 
@@ -83,7 +84,7 @@ class _SiteSignInScreenState extends State<SiteSignInScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+        tell(e);
       }
     } finally {
       api.close();

@@ -77,7 +77,7 @@ class _SectionsState extends State<Sections> {
     final all = <(Section, Widget)>[
       (
         (id: 'downloads', label: 'Downloads', icon: Icons.download_outlined, selected: Icons.download),
-        DownloadsView(key: ValueKey('jobs$id'), server: s),
+        DownloadsView(key: ValueKey('jobs$id'), server: s, place: place),
       ),
       (
         (id: 'files', label: 'Files', icon: Icons.folder_outlined, selected: Icons.folder),

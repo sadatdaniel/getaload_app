@@ -48,7 +48,7 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen> with Says {
   final _keys = FocusNode(debugLabel: 'player keys');
   final _s = AppSettings.instance;
   late final _player = Player(
@@ -252,22 +252,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       await _subs.open(_item);
     } catch (e) {
-      _toast(e.toString()); // the video plays without them
+      tell(e); // the video plays without them
     }
     if (start != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Resumed at ${_fmt(start)}'),
-          action: SnackBarAction(
-            label: 'Start over',
-            onPressed: () {
-              _pending = null; // starting over is a real choice: save it
-              _player.seek(Duration.zero);
-            },
-          ),
-          // A message with an action stays until dismissed by default; this one is only a hint.
-          persist: false,
-          duration: const Duration(seconds: 6),
+      say(
+        context,
+        'Resumed at ${_fmt(start)}',
+        action: SnackBarAction(
+          label: 'Start over',
+          onPressed: () {
+            _pending = null; // starting over is a real choice: save it
+            _player.seek(Duration.zero);
+          },
         ),
       );
     }
@@ -306,10 +302,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
-  }
-
-  void _toast(String m) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
   // Our own fullscreen: media_kit's opens another route, which would lose our subtitles and overlays. Asking the
@@ -684,16 +676,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Subtitle files from this device: saved next to the video on the server, and shown.
   Future<void> _addFiles(List<(String, Uint8List)> files) async {
     final video = _path;
-    if (video == null) return _toast('Subtitles can only be added to files on your server.');
-    if (files.isEmpty) return _toast('Only subtitle files can be added here.');
+    if (video == null) return tell('Subtitles can only be added to files on your server.');
+    if (files.isEmpty) return tell('Only subtitle files can be added here.');
     try {
       for (final (name, data) in files) {
         await _useFile(await uploadSubtitle(_api!, name, data, video: video));
       }
       Api.filesChanged.value++;
-      _toast(files.length == 1 ? 'Subtitles added and saved next to the video' : '${files.length} subtitles added');
+      tell(files.length == 1 ? 'Subtitles added and saved next to the video' : '${files.length} subtitles added');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
   }
 
@@ -712,7 +704,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       await _useFile(p);
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
   }
 
@@ -730,7 +722,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             final audio = tr.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
             final video = tr.video.where((t) => t.id != 'auto' && t.id != 'no').toList();
             final subs = _subs.tracks;
-            void pick(int n, String id) => _subs.pick(n, id).catchError((e) => _toast(e.toString()));
+            void pick(int n, String id) => _subs.pick(n, id).catchError((e) => tell(e));
             Widget row(String title, {String? sub, IconData? icon, bool on = false, VoidCallback? tap}) => ListTile(
               dense: true,
               selected: on,
@@ -809,7 +801,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 onSelected: (_) {
                                   _sound = i;
                                   set(() {});
-                                  _webFrom(_player.state.position).catchError((e) => _toast(e.toString()));
+                                  _webFrom(_player.state.position).catchError((e) => tell(e));
                                 },
                               ),
                           ]),

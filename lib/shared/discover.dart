@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
+import '../core/problem.dart';
 import '../state/place.dart';
 import 'launch.dart';
 import 'media.dart';
@@ -74,7 +75,7 @@ class _DiscoverViewState extends State<DiscoverView> {
       ]);
       if (mounted) setState(() => _rows = [...results[0], ...results[1]]);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = explain(e).text);
     }
   }
 
@@ -256,7 +257,7 @@ class TitleScreen extends StatefulWidget {
   State<TitleScreen> createState() => _TitleScreenState();
 }
 
-class _TitleScreenState extends State<TitleScreen> {
+class _TitleScreenState extends State<TitleScreen> with Says {
   late final Api _api = Api(widget.server);
   late final Map<String, dynamic> _preview =
       TitleScreen.previews[widget.id] ?? {'type': widget.type, 'id': widget.id, 'name': ''};
@@ -325,11 +326,9 @@ class _TitleScreenState extends State<TitleScreen> {
       ]);
       if (mounted && _video == id) setState(() => _streams = [...lists[0], ...lists[1]]);
     } catch (e) {
-      if (mounted) setState(() => _streamError = e.toString());
+      if (mounted) setState(() => _streamError = explain(e).text);
     }
   }
-
-  void _toast(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   String get _title {
     final v = _videos.where((v) => v['id'] == _video).firstOrNull;
@@ -351,13 +350,13 @@ class _TitleScreenState extends State<TitleScreen> {
         // Only web pages: a magnet: here would hand the torrent to a torrent app on the phone.
         final u = Uri.tryParse(r['external']);
         if (u == null || (u.scheme != 'https' && u.scheme != 'http')) {
-          return _toast('This source can\'t be opened here.');
+          return tell('This source can\'t be opened here.');
         }
         await launchUrl(u, mode: LaunchMode.externalApplication);
         return;
       }
       if (download) {
-        _toast('Downloading on the server (see Downloads)');
+        tell('Downloading on the server (see Downloads)');
         return;
       }
       final job = r['job'] as Map<String, dynamic>;
@@ -373,7 +372,7 @@ class _TitleScreenState extends State<TitleScreen> {
       );
       if (mounted) await play(context, item);
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
   }
 

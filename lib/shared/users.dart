@@ -18,7 +18,7 @@ class AccountSettings extends StatefulWidget {
   State<AccountSettings> createState() => _AccountSettingsState();
 }
 
-class _AccountSettingsState extends State<AccountSettings> {
+class _AccountSettingsState extends State<AccountSettings> with Says {
   late final Api _api = Api(widget.server);
   late final Api _admin = Api(widget.server.asAdmin); // adding and removing people, other people's PINs
   String _me = ''; // my user id
@@ -99,9 +99,9 @@ class _AccountSettingsState extends State<AccountSettings> {
         'device': await widget.servers.deviceName(),
       });
       await widget.servers.add(widget.server.copyWith(adminKey: out['token'])); // settings rebuild with the key
-      _toast('This device now controls ${widget.server.name}');
+      tell('This device now controls ${widget.server.name}');
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
   }
 
@@ -121,23 +121,19 @@ class _AccountSettingsState extends State<AccountSettings> {
     try {
       await _admin.call('DELETE', '/v1/admin/devices/${Uri.encodeComponent(d['name'])}');
     } catch (e) {
-      if (!mine) return _toast(e.toString());
+      if (!mine) return tell(e);
     }
     if (mine) return widget.servers.add(widget.server.copyWith(adminKey: ''));
     await _load();
   }
 
-  void _toast(String m) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-  }
-
   Future<void> _act(Future<void> Function() f, String done) async {
     try {
       await f();
-      _toast(done);
+      tell(done);
       await _load();
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
   }
 
@@ -160,7 +156,7 @@ class _AccountSettingsState extends State<AccountSettings> {
     try {
       await _api.call('DELETE', '/v1/devices/${Uri.encodeComponent(d['name'])}');
     } catch (e) {
-      return _toast(e.toString());
+      return tell(e);
     }
     await _load();
   }
@@ -173,7 +169,7 @@ class _AccountSettingsState extends State<AccountSettings> {
     try {
       await _admin.call('POST', '/v1/users', {'name': who, 'pin': r.pin});
     } catch (e) {
-      return _toast(e.toString());
+      return tell(e);
     }
     _load();
     if (mounted) await _invite(who);
@@ -200,7 +196,7 @@ class _AccountSettingsState extends State<AccountSettings> {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: 'GetALoad: open $url and sign in as $who.'));
               if (c.mounted) Navigator.pop(c);
-              _toast('Invitation copied');
+              tell('Invitation copied');
             },
             icon: const Icon(Icons.copy, size: 18),
             label: const Text('Copy invitation'),

@@ -6,6 +6,7 @@ import 'package:getaload/shared/select.dart';
 import 'package:getaload/shared/ui.dart';
 
 void main() {
+  setUp(watchPresses);
   late Selection sel;
   late List<String> opened, menus, moved;
   var deleted = 0;

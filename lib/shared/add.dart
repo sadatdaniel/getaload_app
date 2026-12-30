@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/api.dart';
+import '../core/problem.dart';
 import '../core/settings.dart';
 import '../core/incoming.dart';
 import 'ui.dart';
@@ -55,7 +56,7 @@ class AddPanel extends StatefulWidget {
   State<AddPanel> createState() => AddPanelState();
 }
 
-class AddPanelState extends State<AddPanel> {
+class AddPanelState extends State<AddPanel> with Says {
   final _link = TextEditingController();
   bool _busy = false;
   String _problem = ''; // under the field, about the links still in it
@@ -96,8 +97,6 @@ class AddPanelState extends State<AddPanel> {
     });
   }
 
-  void _toast(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-
   // Reads the clipboard only when asked (a background check shows "pasted from clipboard" notices on phones and
   // asks for permission in some browsers). Keeps the links in it; other text is left out.
   Future<void> paste() async {
@@ -105,10 +104,10 @@ class AddPanelState extends State<AddPanel> {
     try {
       text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     } catch (_) {
-      return _toast('The browser did not allow reading the clipboard. Paste into the field instead (Ctrl+V).');
+      return tell('The browser did not allow reading the clipboard. Paste into the field instead (Ctrl+V).');
     }
     final links = splitLinks(text).where(isDownloadLink).toList();
-    if (links.isEmpty) return _toast('The clipboard has no link.');
+    if (links.isEmpty) return tell('The clipboard has no link.');
     _link.text = links.join('\n');
     _clearProblem();
   }
@@ -127,7 +126,7 @@ class AddPanelState extends State<AddPanel> {
         final job = await widget.api.call('POST', '/v1/jobs', b);
         if (before.contains(job?['id'])) failed[i] = _known;
       } catch (e) {
-        failed[i] = e.toString();
+        failed[i] = explain(e).text;
       }
     }
     if (mounted) {
@@ -201,15 +200,15 @@ class AddPanelState extends State<AddPanel> {
   Future<void> addTorrents(List<(String, Uint8List)> files, {bool ask = false}) async {
     final ts = files.where((f) => f.$1.toLowerCase().endsWith('.torrent') && f.$2.isNotEmpty).toList();
     if (ts.isEmpty) {
-      _toast('Only .torrent files can be added here. Links go in the box above.');
+      tell('Only .torrent files can be added here. Links go in the box above.');
       return;
     }
     final s = AppSettings.instance;
     var opts = AddOptions.fromJson(s.torrentDefaults);
     if (s.torrentAsk || ask) {
-      final picked = await showDialog<AddOptions>(
-        context: context,
-        builder: (_) => _TorrentDialog(names: [for (final t in ts) t.$1], initial: opts),
+      final picked = await showPanel<AddOptions>(
+        context,
+        (_) => _TorrentDialog(names: [for (final t in ts) t.$1], initial: opts),
       );
       if (picked == null) return;
       opts = picked;
@@ -217,7 +216,7 @@ class AddPanelState extends State<AddPanel> {
     final failed = await _send([
       for (final (_, bytes) in ts) {'torrent': base64Encode(bytes), ...opts.request()},
     ]);
-    if (failed.isNotEmpty) _toast(_summary(failed.values.toList(), ts.length));
+    if (failed.isNotEmpty) tell(_summary(failed.values.toList(), ts.length));
   }
 
   Future<void> _browse() async {
@@ -381,63 +380,60 @@ class _TorrentDialogState extends State<_TorrentDialog> {
       onChanged: (x) => setState(() => f(x)),
       dense: true,
     );
-    return AlertDialog(
-      title: Text(n == 1 ? 'Add this torrent?' : 'Add $n torrents?'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                constraints: const BoxConstraints(maxHeight: 140),
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final name in widget.names)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.hub_outlined, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall),
-                            ),
-                          ],
-                        ),
+    return Panel(
+      title: n == 1 ? 'Add this torrent?' : 'Add $n torrents?',
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              constraints: const BoxConstraints(maxHeight: 140),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final name in widget.names)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.hub_outlined, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodySmall),
+                          ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              const Divider(height: 24),
-              sw('Play while downloading', 'Fetch pieces in order (stream mode)', o.stream, (v) => o.stream = v),
-              sw('Unpack archives', 'Extract zip/rar/7z when done', o.extract, (v) => o.extract = v),
-              sw('Copy to Google Drive', 'Upload when done', o.drive, (v) => o.drive = v),
-              if (o.drive)
-                sw(
-                  'Then delete from the server',
-                  'Only after the upload is verified',
-                  o.deleteLocal,
-                  (v) => o.deleteLocal = v,
-                ),
+            ),
+            const Divider(height: 24),
+            sw('Play while downloading', 'Fetch pieces in order (stream mode)', o.stream, (v) => o.stream = v),
+            sw('Unpack archives', 'Extract zip/rar/7z when done', o.extract, (v) => o.extract = v),
+            sw('Copy to Google Drive', 'Upload when done', o.drive, (v) => o.drive = v),
+            if (o.drive)
               sw(
-                'Stop seeding when done',
-                'Otherwise the server\'s seeding policy applies',
-                o.stopSeeding,
-                (v) => o.stopSeeding = v,
+                'Then delete from the server',
+                'Only after the upload is verified',
+                o.deleteLocal,
+                (v) => o.deleteLocal = v,
               ),
-              CheckboxListTile(
-                value: _dontAsk,
-                onChanged: (v) => setState(() => _dontAsk = v ?? false),
-                title: const Text("Don't ask again"),
-                subtitle: const Text('Use these options next time. You can change this in Settings.'),
-                controlAffinity: ListTileControlAffinity.leading,
-                dense: true,
-              ),
-            ],
-          ),
+            sw(
+              'Stop seeding when done',
+              'Otherwise the server\'s seeding policy applies',
+              o.stopSeeding,
+              (v) => o.stopSeeding = v,
+            ),
+            CheckboxListTile(
+              value: _dontAsk,
+              onChanged: (v) => setState(() => _dontAsk = v ?? false),
+              title: const Text("Don't ask again"),
+              subtitle: const Text('Use these options next time. You can change this in Settings.'),
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+            ),
+          ],
         ),
       ),
       actions: [

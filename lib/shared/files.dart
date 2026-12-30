@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../core/format.dart';
 import '../core/device.dart';
 import '../core/api.dart';
+import '../core/problem.dart';
 import 'file_actions.dart';
 import 'icons.dart';
 import 'media.dart';
@@ -59,7 +60,7 @@ class _Place {
   }
 }
 
-class _FilesViewState extends State<FilesView> {
+class _FilesViewState extends State<FilesView> with Says {
   // Last listing per server and place: shown at once, then refreshed in the background, so browsing
   // never waits for the network. Lives as long as the app process.
   static final _cache = <String, List<FileEntry>>{};
@@ -128,7 +129,7 @@ class _FilesViewState extends State<FilesView> {
       if (mounted && _here == h) {
         setState(() {
           _entries ??= [];
-          _error = e.toString();
+          _error = explain(e).text;
         });
       }
     }
@@ -147,10 +148,6 @@ class _FilesViewState extends State<FilesView> {
     _load();
   }
 
-  void _toast(String m) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-  }
-
   // Runs [f] for each file and reports once. One that fails doesn't stop the others.
   Future<void> _each(List<FileEntry> es, Future<void> Function(FileEntry e) f, String done) async {
     final failed = <String>[];
@@ -158,11 +155,11 @@ class _FilesViewState extends State<FilesView> {
       try {
         await f(e);
       } catch (x) {
-        failed.add(e.name.isEmpty ? '$x' : '${e.name}: $x');
+        failed.add(e.name.isEmpty ? explain(x).text : '${e.name}: ${explain(x).text}');
       }
     }
     final ok = es.length - failed.length;
-    _toast(
+    tell(
       failed.isEmpty
           ? (ok == 1 ? done : '$done ($ok)')
           : [if (ok > 0) '$done ($ok).', '${failed.length} failed: ${failed.first}'].join(' '),
@@ -234,7 +231,7 @@ class _FilesViewState extends State<FilesView> {
         list: i < 0 ? null : Playlist(length: media.length, index: i, open: (n) => build(media[n])),
       );
     } catch (x) {
-      _toast(x.toString());
+      tell(x);
     }
   }
 
@@ -364,7 +361,7 @@ class _FilesViewState extends State<FilesView> {
     _clip = _chosen;
     _clipCut = cut;
     _clipFrom = '${widget.server.url}|${widget.server.user}';
-    _toast('${_what(_clip)} ${cut ? 'cut' : 'copied'}. Paste in any folder.');
+    tell('${_what(_clip)} ${cut ? 'cut' : 'copied'}. Paste in any folder.');
   }
 
   bool get _canPaste => !_readOnly && _clip.isNotEmpty && _clipFrom == '${widget.server.url}|${widget.server.user}';
@@ -420,7 +417,7 @@ class _FilesViewState extends State<FilesView> {
     try {
       await _copy(es, to, await _api.list(to));
     } catch (e) {
-      _toast(e.toString());
+      tell(e);
     }
   }
 
@@ -458,7 +455,7 @@ class _FilesViewState extends State<FilesView> {
 
   Future<void> _dropped(List<(String, Uint8List)> files, Offset at) async {
     if (_readOnly) return;
-    if (files.isEmpty) return _toast('Only subtitle files can be added here. Drop .torrent files on Downloads.');
+    if (files.isEmpty) return tell('Only subtitle files can be added here. Drop .torrent files on Downloads.');
     final videos = (_entries ?? []).where((e) => e.isVideo).toList();
     final on = _entryAt(at), dir = _here.path;
     final done = <String>[];
@@ -472,11 +469,11 @@ class _FilesViewState extends State<FilesView> {
       try {
         done.add(await uploadSubtitle(_api, name, data, video: video?.path, dir: dir));
       } catch (e) {
-        _toast('$name: $e');
+        tell('$name: $e');
       }
     }
     if (done.isEmpty) return;
-    _toast('Saved ${done.length == 1 ? done.first.split('/').last : '${done.length} subtitle files'}');
+    tell('Saved ${done.length == 1 ? done.first.split('/').last : '${done.length} subtitle files'}');
     Api.filesChanged.value++;
   }
 
@@ -724,14 +721,13 @@ Future<String?> pickFolder(
   String start = '/',
 }) {
   var dir = start;
-  return showDialog<String>(
-    context: context,
-    builder: (d) => StatefulBuilder(
-      builder: (d, set) => AlertDialog(
-        title: Text(dir),
+  return showPanel<String>(
+    context,
+    (d) => StatefulBuilder(
+      builder: (d, set) => Panel(
+        title: dir == '/' ? 'Home' : dir.substring(1).replaceAll('/', ' › '),
         content: SizedBox(
-          width: 400,
-          height: 360,
+          height: 360, // the same for every folder, so nothing jumps; less when the window is lower
           child: FutureBuilder<List<FileEntry>>(
             key: ValueKey(dir),
             future: api.list(dir),
