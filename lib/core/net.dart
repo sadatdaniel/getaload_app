@@ -13,3 +13,6 @@ Future<bool> probeTcp(String host, int port) async {
 
 /// What the browser says about itself; there is none here.
 String browserAgent() => '';
+
+/// The browser's Back button; there is none here.
+void browserBack() {}

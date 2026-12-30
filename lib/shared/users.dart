@@ -43,7 +43,7 @@ class _AccountSettingsState extends State<AccountSettings> with Says {
     try {
       final me = await _api.call('GET', '/v1/me');
       final ds = _list(await _api.call('GET', '/v1/devices'));
-      int rank(Map d) => d['current'] == true ? 1 << 40 : d['used'] ?? 0; // this device, then the last used
+      num rank(Map d) => d['current'] == true ? double.infinity : d['used'] ?? 0; // this device, then the last used
       ds.sort((a, b) => rank(b).compareTo(rank(a)));
       final admin = widget.server.adminKey.isNotEmpty;
       final us = admin ? _list(await _api.call('GET', '/v1/users')) : <Map<String, dynamic>>[];

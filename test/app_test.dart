@@ -219,7 +219,8 @@ void main() {
   testWidgets('the browser history: every step once, Back never adds one and always gets out', (tester) async {
     // A browser as the app sees it: a list of addresses and where we are in it.
     final history = ['/'];
-    var at = 0;
+    var at = 0, again = 0;
+    var left = false;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.navigation, (c) async {
       if (c.method != 'routeInformationUpdated') return null;
       final uri = Uri.decodeComponent(c.arguments['uri']);
@@ -237,18 +238,26 @@ void main() {
     }
 
     Future<void> browser(int by) async {
+      if (at + by < 0) {
+        left = true;
+        return;
+      }
       at += by;
       final m = const JSONMethodCodec().encodeMethodCall(
         MethodCall('pushRouteInformation', {'location': Uri.encodeFull(history[at]), 'state': null}),
       );
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/navigation', m, (_) {});
       await settle();
+      if (again > 0) {
+        again--;
+        await browser(-1);
+      }
     }
 
     late Servers servers;
     await tester.runAsync(() async => (servers, _) = await used());
     window(tester, const Size(1280, 800));
-    await tester.pumpWidget(App(servers: servers));
+    await tester.pumpWidget(App(servers: servers, back: () => again++));
     await settle();
     expect(history, ['/downloads'], reason: 'the first address is replaced, or Back could never leave');
     await tester.tap(find.text('Files'));
@@ -264,15 +273,48 @@ void main() {
     expect((history.join(' '), at), (all.join(' '), 2));
     expect(find.widgetWithText(ActionChip, 'Private folder'), findsOneWidget);
 
-    // Something is open above the page: Back closes it, the page and its address stay.
-    showDialog(context: tester.element(find.byType(NavigationRail)), builder: (_) => const Text('a dialog'));
+    // Something is open above the page: Back closes it, the page stays.
+    void open(String text) => showDialog(
+      context: tester.element(find.byType(NavigationRail)),
+      builder: (_) => Center(child: Text(text)),
+    );
+    open('first');
+    await settle();
+    open('second');
     await settle();
     await browser(-1);
-    expect(find.text('a dialog'), findsNothing);
-    expect((history.join(' '), at), (all.join(' '), 2));
+    expect([find.text('first').evaluate().length, find.text('second').evaluate().length], [1, 0]);
+    await browser(-1);
+    expect(find.text('first'), findsNothing);
+    expect(find.widgetWithText(ActionChip, 'Private folder'), findsOneWidget);
+
+    // Closed with a tap instead: Back must not need an extra press, and the next page takes the step over.
+    open('third');
+    await settle();
+    await tester.tapAt(const Offset(600, 700));
+    await settle();
+    expect(find.text('third'), findsNothing);
+    await browser(-1);
+    expect(find.widgetWithText(ActionChip, 'Private folder'), findsNothing);
+    expect(history[at], '/files');
+    open('fourth');
+    await settle();
+    await tester.tapAt(const Offset(600, 700));
+    await settle();
+    await tester.tap(find.text('Settings'));
+    await settle();
+    expect(history.sublist(0, at + 1), ['/downloads', '/files', '/settings']);
+
+    // On the first page something open is closed before Back leaves the site.
     await browser(-1);
     await browser(-1);
-    expect((history.join(' '), at), (all.join(' '), 0));
+    expect((history[at], left), ('/downloads', false));
+    open('fifth');
+    await settle();
+    await browser(-1);
+    expect((find.text('fifth').evaluate().length, left), (0, false));
+    await browser(-1);
+    expect(left, isTrue);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20));
   });

@@ -8,3 +8,7 @@ external String get _agent;
 
 /// What the browser says about itself.
 String browserAgent() => _agent;
+
+/// The browser's Back button.
+@JS('history.back')
+external void browserBack();

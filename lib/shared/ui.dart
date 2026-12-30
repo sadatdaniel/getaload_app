@@ -1,4 +1,6 @@
 // Shared desktop-style UI: context menus (macOS/GNOME/Windows-like), GNOME-style settings groups, dialogs.
+import 'dart:math' show max;
+
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -352,15 +354,16 @@ class Choice<T> extends StatelessWidget {
     builder: (context, box) {
       final style = Theme.of(context).textTheme.labelLarge; // what SegmentedButton labels use
       final scaler = MediaQuery.textScalerOf(context);
-      final need = options.fold<double>(0, (sum, o) {
+      final widest = options.fold<double>(0, (w, o) {
         final tp = TextPainter(
           text: TextSpan(text: o.$2, style: style),
           textScaler: scaler,
           textDirection: TextDirection.ltr,
         )..layout();
-        return sum + tp.width + 40; // the segment's padding and border
+        return max(w, tp.width + 40); // the segment's padding and border
       });
-      if (need <= box.maxWidth) {
+      // Every segment is as wide as the widest one.
+      if (widest * options.length <= box.maxWidth) {
         return SegmentedButton<T>(
           showSelectedIcon: false,
           segments: [
