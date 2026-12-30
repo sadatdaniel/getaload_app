@@ -179,11 +179,11 @@ class Api {
         msg = (errs != null && errs.isNotEmpty) ? errs : (e['detail'] ?? msg);
       } catch (_) {}
       if (status == 401 && server.adminKey.isNotEmpty && server.token == server.adminKey) {
-        // The admin key was taken away; the sign-in still works, so no "Sign in again" banner.
+        // The admin key was taken away; the sign-in still works, so nobody is signed out.
         msg = 'This device no longer has server control (Settings, Server control).';
       } else if (status == 401) {
         msg = 'This device needs to sign in to this server again.';
-        unauthorized.value = server.url; // Home shows a "Sign in again" banner for this server
+        if (server.token.isNotEmpty) refused.value = server.token; // the app shows the sign-in page (see main.dart)
       }
       throw ApiError(status, msg);
     }
@@ -274,8 +274,8 @@ class Api {
   /// deleted), so Media and Files reload by themselves.
   static final filesChanged = ValueNotifier<int>(0);
 
-  /// The server (by URL) that last rejected this device's token; null when all is well.
-  static final unauthorized = ValueNotifier<String?>(null);
+  /// The sign-in token the server no longer accepts: this device was signed out elsewhere (say, a lost phone).
+  static final refused = ValueNotifier<String?>(null);
 
   static final _images = <String, Uint8List>{}; // ponytail: simple bound, an LRU if catalogs get huge
 

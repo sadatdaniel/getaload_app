@@ -47,6 +47,16 @@ class Servers extends ChangeNotifier {
     await _save();
   }
 
+  /// Signs this device out. Everything the person left here goes with it: the sign-in, saved lists, what they watched.
+  /// The server's address and certificate stay, for whoever signs in next.
+  Future<void> signOut(String url, {bool control = false}) async {
+    final i = list.indexWhere((x) => x.url == url);
+    if (i < 0) return;
+    list[i] = list[i].copyWith(token: '', adminKey: control ? '' : null); // [control]: also gives up server control
+    await _save(); // the app shows the sign-in page from here on
+    await AppSettings.instance.forgetServer(url);
+  }
+
   Future<void> remove(Server s) async {
     list.removeWhere((x) => x.url == s.url);
     if (active == s.url) active = list.firstOrNull?.url ?? '';

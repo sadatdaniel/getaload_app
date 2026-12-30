@@ -11,7 +11,8 @@ class AddServerScreen extends StatefulWidget {
   final Servers servers;
   final bool first; // no server yet: show a welcome text instead of a back button
   final String? initialUrl; // signing in again to a known server
-  const AddServerScreen({super.key, required this.servers, this.first = false, this.initialUrl});
+  final bool refused; // the server signed this device out: say so
+  const AddServerScreen({super.key, required this.servers, this.first = false, this.initialUrl, this.refused = false});
 
   @override
   State<AddServerScreen> createState() => _AddServerScreenState();
@@ -84,7 +85,6 @@ class _AddServerScreenState extends State<AddServerScreen> {
       api.close();
     }
     await widget.servers.add(s);
-    if (Api.unauthorized.value == s.url) Api.unauthorized.value = null;
     if (mounted && !widget.first) Navigator.pop(context);
   }
 
@@ -202,7 +202,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
                                   '"sudo getaload connect" on the server shows it.'
                             : _users.isEmpty
                             ? 'This server has no users yet. Enter a token from "getaload setup".'
-                            : 'Who is signing in?',
+                            : '${widget.refused ? 'This device was signed out. ' : ''}Who is signing in?',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: cs.onSurfaceVariant),
                       ),
@@ -276,5 +276,9 @@ class _AddServerScreenState extends State<AddServerScreen> {
     FilledButton(onPressed: _busy ? null : _signIn, child: Text(_users.isEmpty ? 'Connect' : 'Sign in')),
     const SizedBox(height: 4),
     TextButton(onPressed: _busy ? null : () => setState(() => _target = null), child: const Text('Another server')),
+    // This page takes the place of the app after signing out, so the other servers are reached from here.
+    if (widget.first)
+      for (final s in widget.servers.list.where((s) => s.token.isNotEmpty && s.url != widget.initialUrl))
+        TextButton(onPressed: () => widget.servers.select(s), child: Text('Go to ${s.name}')),
   ];
 }

@@ -1,10 +1,10 @@
 // Settings for the signed-in user (PIN, devices, sign out), server control on this device (an admin key from a
 // `getaload admin` code), and, with server control, the household's users.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
-import 'pair.dart';
 import 'servers.dart';
 import 'ui.dart';
 
@@ -146,10 +146,11 @@ class _AccountSettingsState extends State<AccountSettings> {
 
   Future<void> _signOutDevice(Map<String, dynamic> d) async {
     final mine = d['current'] == true;
+    if (mine) return _signOutHere(d['name']);
     final ok = await confirm(
       context,
-      title: mine ? 'Sign out of ${widget.server.name}?' : 'Sign out ${d['name']}?',
-      body: Text(mine ? 'You can sign in again with your name and PIN.' : 'That device needs your PIN to come back.'),
+      title: 'Sign out ${d['name']}?',
+      body: const Text('That device needs your PIN to come back.'),
       action: 'Sign out',
     );
     if (!ok) return;
@@ -158,15 +159,43 @@ class _AccountSettingsState extends State<AccountSettings> {
     } catch (e) {
       return _toast(e.toString());
     }
-    if (!mine) return _load();
-    if (!mounted) return;
-    // Straight to the sign-in screen, so someone else can sign in on this device.
-    await Navigator.push(
+    await _load();
+  }
+
+  // Leaves nothing of the person on this device; the sign-in page takes the place of the whole app.
+  Future<void> _signOutHere(String name) async {
+    var control = kIsWeb; // a browser is more likely shared than a phone
+    final ok = await confirm(
       context,
-      MaterialPageRoute(
-        builder: (_) => AddServerScreen(servers: widget.servers, initialUrl: widget.server.url),
+      title: 'Sign out of ${widget.server.name}?',
+      body: StatefulBuilder(
+        builder: (c, set) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('You can sign in again with your name and PIN.'),
+            if (widget.server.adminKey.isNotEmpty)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: control,
+                onChanged: (v) => set(() => control = v ?? false),
+                title: const Text('Also give up server control'),
+                subtitle: const Text('Otherwise the next person here can add people and reset PINs.'),
+              ),
+          ],
+        ),
       ),
+      action: 'Sign out',
     );
+    if (!ok) return;
+    control = control && widget.server.adminKey.isNotEmpty;
+    // The server may be out of reach; signing out here must work all the same.
+    try {
+      if (control) await _admin.call('DELETE', '/v1/admin/devices/${Uri.encodeComponent(name)}');
+      await _api.call('DELETE', '/v1/devices/${Uri.encodeComponent(name)}');
+    } catch (_) {}
+    if (mounted) Navigator.popUntil(context, (r) => r.isFirst);
+    await widget.servers.signOut(widget.server.url, control: control);
   }
 
   Future<void> _addUser() async {

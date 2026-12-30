@@ -53,13 +53,12 @@ class _JobsViewState extends State<JobsView> {
   Future<void> _load() async {
     try {
       final j = await _api.jobs();
+      if (!mounted) return; // also after signing out: nothing may be saved any more
       AppSettings.instance.saveList(_key, j.take(200).toList());
-      if (mounted) {
-        setState(() {
-          _jobs = j;
-          _error = '';
-        });
-      }
+      setState(() {
+        _jobs = j;
+        _error = '';
+      });
     } catch (e) {
       if (e is ApiError && e.status == 401) _refresh?.cancel(); // a dead token: stop asking until signed in again
       if (mounted) setState(() => _error = e.toString());

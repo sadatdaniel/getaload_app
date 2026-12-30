@@ -57,14 +57,13 @@ class _MediaViewState extends State<MediaView> {
       final l = ((await _api.call('GET', '/v1/media?limit=5000')) as List? ?? [])
           .map((e) => FileEntry.fromJson(e))
           .toList();
+      if (!mounted) return; // also after signing out: nothing may be saved any more
       _cache[_key] = l;
       AppSettings.instance.saveList(_key, [for (final e in l.take(1000)) e.toJson()]); // shown at once next time
-      if (mounted) {
-        setState(() {
-          _items = l;
-          _error = '';
-        });
-      }
+      setState(() {
+        _items = l;
+        _error = '';
+      });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }

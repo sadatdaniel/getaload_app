@@ -29,9 +29,50 @@ void main() async {
   runApp(App(servers: servers));
 }
 
-class App extends StatelessWidget {
+class App extends StatefulWidget {
   final Servers servers;
   const App({super.key, required this.servers});
+  @override
+  State<App> createState() => _AppState();
+}
+
+class _AppState extends State<App> {
+  final _nav = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    Api.refused.addListener(_refused);
+  }
+
+  @override
+  void dispose() {
+    Api.refused.removeListener(_refused);
+    super.dispose();
+  }
+
+  // Signed out from another device: what the person left here goes too. The token stays until someone signs in, in case
+  // it was a mistake (some proxies answer 401 as well): loading the app again tries it once more.
+  void _refused() {
+    final s = widget.servers.list.where((s) => s.token == Api.refused.value).firstOrNull;
+    if (s == null) return;
+    if (s.url == widget.servers.current?.url) _nav.currentState?.popUntil((r) => r.isFirst);
+    AppSettings.instance.forgetServer(s.url);
+  }
+
+  Widget _home() {
+    final servers = widget.servers, s = servers.current;
+    if (s == null) return AddServerScreen(servers: servers, first: true);
+    final refused = s.token == Api.refused.value;
+    if (s.token.isEmpty || refused) {
+      return AddServerScreen(key: ValueKey(s.url), servers: servers, first: true, initialUrl: s.url, refused: refused);
+    }
+    return UpdateGate(
+      key: ValueKey(s.url),
+      server: s,
+      child: Home(servers: servers),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,19 +81,14 @@ class App extends StatelessWidget {
     return ListenableBuilder(
       listenable: s,
       builder: (_, _) => MaterialApp(
+        navigatorKey: _nav,
         title: 'GetALoad',
         theme: _theme(seed, Brightness.light),
         darkTheme: _theme(seed, Brightness.dark),
         themeMode: {'dark': ThemeMode.dark, 'system': ThemeMode.system}[s.theme] ?? ThemeMode.light,
         home: ListenableBuilder(
-          listenable: servers,
-          builder: (_, _) => servers.current == null
-              ? AddServerScreen(servers: servers, first: true)
-              : UpdateGate(
-                  key: ValueKey(servers.current!.url),
-                  server: servers.current!,
-                  child: Home(servers: servers),
-                ),
+          listenable: Listenable.merge([widget.servers, Api.refused]),
+          builder: (_, _) => _home(),
         ),
       ),
     );
@@ -298,36 +334,25 @@ class _HomeState extends State<Home> {
               actions: [serverButton, const SizedBox(width: 16)],
             )
           : AppBar(title: serverButton, titleSpacing: 8),
-      body: Column(
-        children: [
-          // A rejected token: one banner with a way back in, instead of errors on every screen.
-          ValueListenableBuilder<String?>(
-            valueListenable: Api.unauthorized,
-            builder: (_, url, _) => url == s.url ? _ReauthBanner(servers: servers, server: s) : const SizedBox.shrink(),
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1200), // readable width on big screens, like a website
-                child: IndexedStack(
-                  index: _tab,
-                  children: [
-                    DownloadsView(key: ValueKey('jobs${s.url}${s.token.hashCode}'), server: s),
-                    MediaView(key: ValueKey('media${s.url}${s.token.hashCode}'), servers: servers, server: s),
-                    FilesView(key: ValueKey('files${s.url}${s.token.hashCode}'), server: s),
-                    if (discover) DiscoverView(key: ValueKey('disc${s.url}${s.token.hashCode}'), server: s),
-                    SettingsView(
-                      key: ValueKey('set${s.url}${s.token.hashCode}${s.adminKey.hashCode}'),
-                      servers: servers,
-                      server: s,
-                    ),
-                  ],
-                ),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1200), // readable width on big screens, like a website
+          child: IndexedStack(
+            index: _tab,
+            children: [
+              DownloadsView(key: ValueKey('jobs${s.url}${s.token.hashCode}'), server: s),
+              MediaView(key: ValueKey('media${s.url}${s.token.hashCode}'), servers: servers, server: s),
+              FilesView(key: ValueKey('files${s.url}${s.token.hashCode}'), server: s),
+              if (discover) DiscoverView(key: ValueKey('disc${s.url}${s.token.hashCode}'), server: s),
+              SettingsView(
+                key: ValueKey('set${s.url}${s.token.hashCode}${s.adminKey.hashCode}'),
+                servers: servers,
+                server: s,
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
       bottomNavigationBar: wide
           ? null
@@ -413,45 +438,6 @@ class _NavLink extends StatelessWidget {
               color: active ? cs.onSurface : cs.onSurfaceVariant,
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Shown when the server rejects this device's token (it was replaced or removed on the server). Tokens do not
-/// expire, so this is rare; one tap brings the device back with the server's address already filled in.
-class _ReauthBanner extends StatelessWidget {
-  final Servers servers;
-  final Server server;
-  const _ReauthBanner({required this.servers, required this.server});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-        child: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            Text(
-              '${server.name} no longer accepts this device. Sign in again to continue.',
-              style: TextStyle(color: cs.onErrorContainer),
-            ),
-            TextButton(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => AddServerScreen(servers: servers, initialUrl: server.url),
-                ),
-              ),
-              child: const Text('Sign in again'),
-            ),
-          ],
         ),
       ),
     );

@@ -83,9 +83,10 @@ class _FilesViewState extends State<FilesView> {
     try {
       final es = h.archive == null ? await _api.list(h.path) : await _api.listArchive(h.archive!, h.path);
       es.sort((a, b) => a.dir != b.dir ? (a.dir ? -1 : 1) : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      if (!mounted) return; // also after signing out: nothing may be saved any more
       _cache[_key(h)] = es;
       AppSettings.instance.saveList(_key(h), [for (final e in es.take(500)) e.toJson()]);
-      if (!mounted || _here != h) return; // the user moved on meanwhile
+      if (_here != h) return; // the user moved on meanwhile
       setState(() => _entries = es);
       _loadStatus();
       _api.usage().then(
