@@ -10,5 +10,7 @@ external String get _agent;
 String browserAgent() => _agent;
 
 /// The browser's Back button.
+void browserBack() => _back();
+
 @JS('history.back')
-external void browserBack();
+external void _back();
