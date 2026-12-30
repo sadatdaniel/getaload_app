@@ -136,6 +136,7 @@ void main() {
     await show(t);
     await add(t, 'http://files.test/next.zip');
     expect(asked, isEmpty);
+    expect(field(t), 'http://files.test/next.zip'); // once
     expect(find.text('Already in your downloads.'), findsOneWidget);
     await t.tap(find.text('Download again'));
     await settle(t);
