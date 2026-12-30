@@ -12,14 +12,15 @@ import 'package:media_kit/media_kit.dart' hide Playable, Playlist;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'api.dart';
+import '../core/device.dart';
+import '../core/api.dart';
 import 'browser_play.dart';
 import 'browser_video.dart' if (dart.library.js_interop) 'browser_video_web.dart';
 import 'files.dart' show pickFolder;
 import 'media.dart';
 import 'player_subs.dart';
-import 'proxy.dart' if (dart.library.js_interop) 'proxy_web.dart';
-import 'settings.dart';
+import '../core/proxy.dart' if (dart.library.js_interop) '../core/proxy_web.dart';
+import '../core/settings.dart';
 import 'subtitles.dart';
 import 'ui.dart';
 import 'watch.dart';

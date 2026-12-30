@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:getaload/api.dart';
-import 'package:getaload/proxy.dart';
+import 'package:getaload/core/api.dart';
+import 'package:getaload/core/proxy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

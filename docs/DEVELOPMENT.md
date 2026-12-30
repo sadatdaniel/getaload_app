@@ -2,20 +2,18 @@
 
 ## Layout
 
-`lib/`: `main.dart` (app, theme, navigation), `api.dart` + `transport*.dart` (client; pinned on Android, fetch on
-web), `jobs.dart` + `add.dart` (downloads), `files.dart` + `icons.dart` + `viewer.dart` (file manager),
-`library.dart` (media), `select.dart` (mouse and keyboard selection for Files and Media), `file_actions.dart`, `watch.dart` (watch progress on the server), `users.dart` (your devices, server control, people),
-`player.dart` + `player_subs.dart` + `subtitles.dart` (reading, finding and sending subtitle files) + `proxy*.dart` + `media.dart` (playback), `settings_screen.dart` (the topic list; a GNOME-style sidebar on
-wide screens, one page per topic on phones), `settings.dart` (this device's choices, positions, Continue watching),
-`server_screen.dart` (server, network, add-ons, downloads and Drive sections, picked with `only:`), `ui.dart` (context
-menus, settings rows, dialogs), `updates.dart` (updates when the app opens), `shared.dart` (links from other apps),
-`pair.dart` (adding servers and signing in with name + PIN).
+`main.dart` picks the web or the Android app, once. What belongs where (`test/structure_test.dart` checks it):
+
+| Folder | Holds | Must not know |
+|---|---|---|
+| `core/` | Server client (`api`, `transport*`; pinned on Android, fetch on web), saved servers, this device's choices (`settings`), what kind of device this is (`device`), links from other apps (`incoming`), sizes and times in words (`format`) | Screens |
+| `shared/` | Everything both products show: downloads (`jobs`, `add`), `files`, media (`library`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), menus, rows and dialogs (`ui`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
 
 ## How a few things work
 
 - **Server control:** a person's sign-in token reaches only their own data. Server-wide changes use the device's
   admin key (`Server.adminKey`, from a `sudo getaload admin` code in Settings, Server control): build those calls with
-  `Api(server.asAdmin)`. A refused admin key never raises the "sign in again" banner.
+  `Api(server.asAdmin)`. A refused admin key never signs anybody out.
 - **Watch progress:** one position per file per person, stored on the server as the preference `w_<hash>` (see
   `watch.dart`). Every place that plays a server file uses the identity `server:<url>::<path>` with `source` set, so
   Downloads, Files and Media share one position and one Continue watching entry. The player asks the server first and

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/ui.dart';
+import 'package:getaload/shared/ui.dart';
 
 void main() {
   testWidgets('a settings group with one row: heading and row are separate for screen readers', (t) async {

@@ -4,8 +4,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'api.dart';
-import 'jobs.dart' show fmtBytes;
+import '../core/format.dart';
+import '../core/api.dart';
 import 'ui.dart';
 
 Future<void> showPeers(BuildContext context, Api api, String id) =>

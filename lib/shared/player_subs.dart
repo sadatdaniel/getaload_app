@@ -4,10 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart' hide Playable, Playlist;
 
-import 'api.dart';
+import '../core/api.dart';
 import 'media.dart';
-import 'proxy.dart' if (dart.library.js_interop) 'proxy_web.dart';
-import 'settings.dart';
+import '../core/proxy.dart' if (dart.library.js_interop) '../core/proxy_web.dart';
+import '../core/settings.dart';
 import 'subtitles.dart';
 
 class PlayerSubs extends ChangeNotifier {

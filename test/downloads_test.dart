@@ -4,9 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/api.dart';
-import 'package:getaload/jobs.dart';
-import 'package:getaload/settings.dart';
+import 'package:getaload/core/format.dart';
+import 'package:getaload/core/api.dart';
+import 'package:getaload/shared/jobs.dart';
+import 'package:getaload/core/settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> job(String id, String state, {String error = ''}) => {

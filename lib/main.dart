@@ -3,19 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
-import 'api.dart';
-import 'discover.dart';
-import 'files.dart';
-import 'jobs.dart';
-import 'library.dart';
-import 'pair.dart';
-import 'phone.dart';
-import 'servers.dart';
-import 'settings.dart';
-import 'settings_screen.dart';
-import 'shared.dart';
-import 'ui.dart';
-import 'updates.dart';
+import 'core/api.dart';
+import 'shared/discover.dart';
+import 'shared/files.dart';
+import 'shared/jobs.dart';
+import 'shared/library.dart';
+import 'shared/pair.dart';
+import 'shared/phone.dart';
+import 'core/servers.dart';
+import 'core/settings.dart';
+import 'shared/settings_screen.dart';
+import 'core/incoming.dart';
+import 'shared/ui.dart';
+import 'shared/updates.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

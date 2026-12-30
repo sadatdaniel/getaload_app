@@ -1,8 +1,19 @@
-// What to call this device, in words its owner recognises.
+// What kind of device this is, and what to call it in words its owner recognises.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 export 'net.dart' if (dart.library.js_interop) 'net_web.dart' show browserAgent;
+
+/// Android or iOS: phone-only features (screen rotation, downloads to the phone) are hidden on the web and on desktops.
+final isPhone =
+    !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+/// A computer (also its browser), as opposed to a phone or tablet: mouse and keyboard first.
+final isDesktop = const {
+  TargetPlatform.windows,
+  TargetPlatform.linux,
+  TargetPlatform.macOS,
+}.contains(defaultTargetPlatform);
 
 /// "Firefox on Windows", from what the browser says about itself. Most name others too, so the order matters.
 String browserName(String agent) {

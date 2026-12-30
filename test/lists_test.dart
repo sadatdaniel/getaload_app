@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/settings.dart';
+import 'package:getaload/core/settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

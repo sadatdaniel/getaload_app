@@ -2,8 +2,8 @@
 // audio format and subtitles. Built from the server's /v1/probe answer; the last choices are remembered.
 import 'package:flutter/material.dart';
 
-import 'jobs.dart' show fmtBytes;
-import 'settings.dart';
+import '../core/format.dart';
+import '../core/settings.dart';
 import 'ui.dart';
 
 /// Rough size of a quality: the largest video-only stream at or below [maxHeight] plus the largest audio stream.

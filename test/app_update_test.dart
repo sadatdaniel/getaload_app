@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/app_update.dart';
+import 'package:getaload/core/app_update.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 

@@ -6,9 +6,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'api.dart';
-import 'settings.dart';
-import 'shared.dart';
+import '../core/api.dart';
+import '../core/settings.dart';
+import '../core/incoming.dart';
 import 'ui.dart';
 import 'video_options.dart';
 
@@ -45,10 +45,6 @@ class AddOptions {
     if (stopSeeding) 'seed': {'policy': 'stop'},
   };
 }
-
-/// Splits pasted text into links: one per line or separated by spaces.
-List<String> splitLinks(String text) =>
-    text.split(RegExp(r'\s+')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
 class AddPanel extends StatefulWidget {
   final Api api;

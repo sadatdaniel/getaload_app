@@ -2,8 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/select.dart';
-import 'package:getaload/ui.dart';
+import 'package:getaload/shared/select.dart';
+import 'package:getaload/shared/ui.dart';
 
 void main() {
   late Selection sel;

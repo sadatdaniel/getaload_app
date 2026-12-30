@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import 'api.dart';
+import '../core/api.dart';
 
 const _channel = MethodChannel('getaload/system');
 

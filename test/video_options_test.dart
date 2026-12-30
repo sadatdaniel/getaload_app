@@ -1,4 +1,4 @@
-import 'package:getaload/video_options.dart';
+import 'package:getaload/shared/video_options.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

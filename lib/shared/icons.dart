@@ -2,7 +2,7 @@
 // colored tiles for files by type, and small status badges (downloading, partial, in the cloud).
 import 'package:flutter/material.dart';
 
-import 'api.dart';
+import '../core/api.dart';
 
 typedef FileStyle = (IconData glyph, Color color);
 

@@ -5,8 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'api.dart';
-import 'settings.dart';
+import '../core/api.dart';
+import '../core/settings.dart';
 import 'ui.dart';
 
 // ---- reading ----

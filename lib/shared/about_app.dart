@@ -1,8 +1,9 @@
 // Settings, About this app: the app's version, and (on Android) updating it from the latest public release.
 import 'package:flutter/material.dart';
 
-import 'app_update.dart';
-import 'jobs.dart' show fmtBytes;
+import '../core/format.dart';
+import '../core/device.dart';
+import '../core/app_update.dart';
 import 'ui.dart';
 
 class AboutApp extends StatefulWidget {

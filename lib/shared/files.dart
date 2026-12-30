@@ -4,14 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
-import 'api.dart';
+import '../core/format.dart';
+import '../core/device.dart';
+import '../core/api.dart';
 import 'file_actions.dart';
 import 'icons.dart';
-import 'jobs.dart' show fmtBytes;
 import 'media.dart';
 import 'launch.dart';
 import 'select.dart';
-import 'settings.dart';
+import '../core/settings.dart';
 import 'subtitles.dart';
 import 'ui.dart';
 import 'viewer.dart' deferred as viewer;

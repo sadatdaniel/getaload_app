@@ -1,6 +1,6 @@
 // What the player plays, independent of where it comes from: a server file, a file on the phone, or
 // later a stream from a plugin (Stremio-style addons). New sources only have to build a Playable.
-import 'api.dart';
+import '../core/api.dart';
 import 'subtitles.dart';
 
 class SubtitleSource {

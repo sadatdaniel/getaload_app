@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/device.dart';
+import 'package:getaload/core/device.dart';
 
 void main() {
   test('browsers are named after what people call them', () {

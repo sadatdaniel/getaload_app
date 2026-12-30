@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/browser_play.dart';
+import 'package:getaload/shared/browser_play.dart';
 
 Map<String, dynamic> film(
   String codec,

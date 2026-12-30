@@ -3,9 +3,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'add.dart' show splitLinks;
-import 'api.dart' show isDownloadLink;
-import 'ui.dart' show isPhone;
+import 'api.dart' show isDownloadLink, splitLinks;
+import 'device.dart' show isPhone;
 
 typedef Shared = ({String links, (String, Uint8List)? torrent});
 

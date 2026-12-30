@@ -5,13 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'api.dart';
+import '../core/format.dart';
+import '../core/api.dart';
 import 'cookies_settings.dart';
 import 'discover.dart' show addonsEnabled, p2pNote;
-import 'jobs.dart' show fmtBytes;
-import 'net.dart' if (dart.library.js_interop) 'net_web.dart';
-import 'phone_addons.dart';
-import 'servers.dart';
+import '../core/net.dart' if (dart.library.js_interop) '../core/net_web.dart';
+import '../core/phone_addons.dart';
+import '../core/servers.dart';
 import 'ui.dart';
 
 class ServerScreen extends StatefulWidget {

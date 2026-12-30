@@ -1,6 +1,6 @@
 // Plays a repackaged stream of the server (/v1/play) in a <video> as if it were the whole file: full timeline, seeking,
 // steady memory. The server starts anywhere on ?t=seconds and keeps the original times, so a seek outside the buffer
-// simply asks again from there. Used by lib/browser_video_web.dart.
+// simply asks again from there. Used by lib/shared/browser_video_web.dart.
 // ponytail: MediaSource only; iPhones need ManagedMediaSource, add it when someone watches there.
 window.getaloadStream = (video, base, type, duration, start) => {
   const AHEAD = 45, BEHIND = 20; // seconds kept in memory after and before the current moment

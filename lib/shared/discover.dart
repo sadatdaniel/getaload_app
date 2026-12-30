@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'api.dart';
+import '../core/api.dart';
 import 'launch.dart';
 import 'media.dart';
-import 'phone_addons.dart';
+import '../core/phone_addons.dart';
 import 'ui.dart';
 
 /// Whether the current server has add-ons switched on (drives the Discover tab). Updated by Home and Settings.

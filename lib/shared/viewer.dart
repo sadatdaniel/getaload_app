@@ -6,8 +6,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 
-import 'api.dart';
-import 'jobs.dart' show fmtBytes;
+import '../core/format.dart';
+import '../core/api.dart';
 
 const textExts = FileEntry.textExts, imageExts = FileEntry.imageExts;
 

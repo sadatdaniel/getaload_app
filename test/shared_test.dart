@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/shared.dart';
+import 'package:getaload/core/incoming.dart';
 
 void main() {
   test('what other apps share: only links and .torrent files', () {

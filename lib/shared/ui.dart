@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/device.dart';
+
 /// One row of a context menu. [checked] draws a check mark (for choices such as download mode).
 class MenuAction {
   final String label;
@@ -396,17 +398,6 @@ class FieldWithButton extends StatelessWidget {
           ),
   );
 }
-
-/// Android or iOS: phone-only features (screen rotation, downloads to the phone) are hidden on the web and on desktops.
-final isPhone =
-    !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
-
-/// A computer (also its browser), as opposed to a phone or tablet: mouse and keyboard first.
-final isDesktop = const {
-  TargetPlatform.windows,
-  TargetPlatform.linux,
-  TargetPlatform.macOS,
-}.contains(defaultTargetPlatform);
 
 /// Ctrl+key, or Cmd+key on a Mac.
 SingleActivator ctrl(LogicalKeyboardKey key) {

@@ -6,8 +6,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'api.dart';
-import 'jobs.dart' show fmtBytes;
+import '../core/format.dart';
+import '../core/api.dart';
 import 'media.dart';
 import 'launch.dart';
 import 'ui.dart';

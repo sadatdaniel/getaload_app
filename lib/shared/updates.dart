@@ -5,11 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/device.dart';
 import 'about_app.dart';
-import 'api.dart';
-import 'app_update.dart';
-import 'settings.dart';
-import 'ui.dart';
+import '../core/api.dart';
+import '../core/app_update.dart';
+import '../core/settings.dart';
 
 /// Shown above the pages: covers them while the server updates itself, and offers a new Android app.
 class UpdateGate extends StatefulWidget {

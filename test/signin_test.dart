@@ -1,4 +1,4 @@
-import 'package:getaload/site_signin.dart';
+import 'package:getaload/shared/site_signin.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

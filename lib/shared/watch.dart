@@ -4,9 +4,9 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import 'api.dart';
+import '../core/api.dart';
 import 'media.dart';
-import 'settings.dart';
+import '../core/settings.dart';
 
 class WatchSync {
   static final _sent = <String, DateTime>{};

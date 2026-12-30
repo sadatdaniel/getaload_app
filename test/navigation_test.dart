@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/api.dart';
+import 'package:getaload/core/api.dart';
 
 void main() {
   test('names sort the way people count', () {

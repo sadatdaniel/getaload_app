@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:getaload/subtitles.dart';
+import 'package:getaload/shared/subtitles.dart';
 
 void main() {
   test('reads SubRip, WebVTT and ASS', () {

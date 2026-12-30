@@ -5,10 +5,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'about_app.dart';
-import 'api.dart';
+import '../core/api.dart';
 import 'server_screen.dart';
-import 'servers.dart';
-import 'settings.dart';
+import '../core/servers.dart';
+import '../core/settings.dart';
 import 'ui.dart';
 import 'users.dart';
 

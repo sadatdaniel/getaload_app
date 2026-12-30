@@ -315,3 +315,7 @@ bool isDownloadLink(String s) {
   final u = Uri.tryParse(s);
   return u != null && (u.scheme == 'http' || u.scheme == 'https') && u.host.contains('.');
 }
+
+/// Splits pasted text into links: one per line or separated by spaces.
+List<String> splitLinks(String text) =>
+    text.split(RegExp(r'\s+')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
