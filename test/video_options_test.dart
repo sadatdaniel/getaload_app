@@ -15,6 +15,20 @@ void main() {
     expect(estimateSize(formats, null, audioOnly: true), 3000000);
   });
 
+  test('no quality twice, and languages by their names', () {
+    List<String> names(int top) => [for (final q in qualitiesOf(top)) q.$2];
+    expect(names(1080), ['Best (1080p)', '720p', '480p']);
+    expect(names(2160), ['Best', '1080p', '720p', '480p']);
+    expect(names(360), ['Best']);
+    expect(names(0), ['Best', '1080p', '720p', '480p'], reason: 'the site does not say');
+    expect(
+      [
+        for (final c in ['en', 'pt-BR', 'zh-Hans', 'live_chat', 'tlh']) subtitleName(c),
+      ],
+      ['English', 'Portuguese (BR)', 'Chinese (Hans)', 'live_chat', 'tlh'],
+    );
+  });
+
   test('remembered choices become the job request', () {
     expect(videoRequest({'audio': true, 'audioFormat': 'mp3'}), {'format': 'mp3'});
     expect(

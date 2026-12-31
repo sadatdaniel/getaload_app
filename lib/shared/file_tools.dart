@@ -9,6 +9,7 @@ import 'file_actions.dart';
 import 'media.dart';
 import 'pick_folder.dart';
 import 'subtitles.dart';
+import 'trash.dart';
 import 'ui.dart';
 import 'viewer.dart' deferred as viewer;
 
@@ -115,8 +116,8 @@ class FileTools {
         if (first != null || save != null) const MenuAction.divider(),
         // Pasting needs a right click or a key, so touch gets the folder picker for both.
         if (isDesktop) ...[
-          MenuAction('Cut', icon: Icons.content_cut, shortcut: 'Ctrl+X', onTap: () => take(es, cut: true)),
-          MenuAction('Copy', icon: Icons.copy, shortcut: 'Ctrl+C', onTap: () => take(es, cut: false)),
+          MenuAction('Cut', icon: Icons.content_cut, shortcut: ctrlKey('X'), onTap: () => take(es, cut: true)),
+          MenuAction('Copy', icon: Icons.copy, shortcut: ctrlKey('C'), onTap: () => take(es, cut: false)),
         ],
         _moveTo(es),
         if (!isDesktop) MenuAction('Copy to…', icon: Icons.copy, onTap: () => copyTo(es)),
@@ -140,17 +141,20 @@ class FileTools {
   void folderMenu(Offset at) => showContextMenu(context, at, [
     if (!files.readOnly) ...[
       MenuAction('New folder…', icon: Icons.create_new_folder_outlined, onTap: newFolder),
-      if (files.clip.isNotEmpty) MenuAction('Paste', icon: Icons.content_paste, shortcut: 'Ctrl+V', onTap: paste),
+      if (files.clip.isNotEmpty) MenuAction('Paste', icon: Icons.content_paste, shortcut: ctrlKey('V'), onTap: paste),
       const MenuAction.divider(),
     ],
     MenuAction(
       'Select all',
       icon: Icons.select_all,
-      shortcut: 'Ctrl+A',
+      shortcut: ctrlKey('A'),
       onTap: isDesktop ? files.selection.all : files.selection.pickAll,
     ),
     MenuAction('Refresh', icon: Icons.refresh, onTap: files.load),
+    if (files.downloads.hasTrash) MenuAction('Trash', icon: Icons.delete_outline, onTap: trash),
   ]);
+
+  void trash() => showTrash(context, files);
 
   void sortMenu(Offset at) => showContextMenu(context, at, title: 'Sort by', [
     for (final s in SortBy.values)
@@ -269,19 +273,41 @@ class FileTools {
     _moved(await files.relocate([(e.path, joined(parentOf(e.path), n))]), 'Renamed');
   }
 
-  Future<void> delete(List<FileEntry> es) async {
+  /// To the trash, with a way back. [forever], and on servers without one: for good, after asking.
+  Future<void> delete(List<FileEntry> es, {bool forever = false}) async {
     if (files.readOnly || es.isEmpty) return;
+    if (forever || !files.downloads.hasTrash) return _deleteForGood(es);
+    files.selection.clear();
+    final Binned(:ids, :failed, :stuck) = await files.delete(es);
+    if (failed.isNotEmpty) {
+      _tell(_failure(es.length, failed));
+    } else if (ids.isNotEmpty && context.mounted) {
+      say(
+        context,
+        ids.length == 1 ? 'Moved to the trash' : '${ids.length} items moved to the trash',
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => files.restore(ids).then((_) => _tell('Undone'), onError: _tell),
+        ),
+      );
+    }
+    if (stuck.isNotEmpty) await _deleteForGood(stuck, why: 'There is no room for it in the trash. ');
+  }
+
+  Future<void> _deleteForGood(List<FileEntry> es, {String why = ''}) async {
     final ok = await confirm(
       context,
-      title: 'Delete ${what(es)}?',
+      title: 'Delete ${what(es)}${files.downloads.hasTrash ? ' for good' : ''}?',
       body: Text(
-        es.any((e) => e.dir)
-            ? 'Folders are deleted with everything in them, on the server. This can\'t be undone.'
-            : '${es.length == 1 ? 'The file is' : 'The files are'} deleted on the server. This can\'t be undone.',
+        why +
+            (es.any((e) => e.dir)
+                ? 'Folders are deleted with everything in them, on the server. This can\'t be undone.'
+                : '${es.length == 1 ? 'The file is' : 'The files are'} deleted on the server. This can\'t be undone.'),
       ),
       action: 'Delete',
       danger: true,
     );
-    if (ok) _report(es, await files.delete(es)); // they are gone from the list: that says it
+    if (ok) _report(es, await files.deleteForGood(es)); // they are gone from the list: that says it
   }
 }

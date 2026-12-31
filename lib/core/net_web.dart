@@ -15,6 +15,12 @@ void browserBack() => _back();
 @JS('history.back')
 external void _back();
 
+/// Whether a right click where the mouse is now opens a menu of ours: then the browser's stays away (web/page.js).
+void ownMenu(bool own) => _ownMenu = own;
+
+@JS('getaloadOwnMenu')
+external set _ownMenu(bool own);
+
 /// Lets the browser save what is behind a link. Through a link on the page: a new window for every file counts as a
 /// pop-up, and only the first would open.
 void browserSave(String url) {

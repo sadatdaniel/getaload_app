@@ -1,4 +1,5 @@
 // Shared desktop-style UI: context menus (macOS/GNOME/Windows-like), GNOME-style settings groups, dialogs.
+import 'dart:async' show scheduleMicrotask;
 import 'dart:math' show max;
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -12,12 +13,36 @@ import '../core/problem.dart';
 import '../state/place.dart';
 import 'window.dart';
 
+/// Text in [child] can be selected and copied.
+class Copyable extends StatelessWidget {
+  final Widget child;
+  const Copyable({super.key, required this.child});
+
+  // On the web Flutter leaves these keys to the browser, which knows nothing of the selection.
+  @override
+  Widget build(BuildContext context) => Shortcuts(
+    shortcuts: {
+      ctrl(LogicalKeyboardKey.keyC): CopySelectionTextIntent.copy,
+      ctrl(LogicalKeyboardKey.keyA): const SelectAllTextIntent(SelectionChangedCause.keyboard),
+    },
+    child: SelectionArea(child: child),
+  );
+}
+
 /// One short message at the bottom of the screen. An error (anything but text) is put into plain words.
 void say(BuildContext context, Object what, {SnackBarAction? action, Duration duration = const Duration(seconds: 4)}) {
   if (!context.mounted) return;
   final text = what is String ? what : explain(what).text;
   ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(text), action: action, duration: duration, persist: false));
+    ..clearSnackBars() // the newest counts, with its Undo
+    ..showSnackBar(
+      SnackBar(
+        content: Copyable(child: Text(text)),
+        action: action,
+        duration: duration,
+        persist: false,
+      ),
+    );
 }
 
 /// [say] for a screen that may have been closed meanwhile.
@@ -46,9 +71,26 @@ class MenuAction {
 
 // Whether the last press was a finger's. Not decided by the device: a tablet can have a mouse, a laptop a touch screen.
 bool _finger = !isDesktop, _watching = false;
+bool _own = false; // the mouse is over an [OwnMenu]
 
-void _press(PointerEvent e) =>
-    e is PointerDownEvent ? _finger = e.kind == PointerDeviceKind.touch || e.kind == PointerDeviceKind.stylus : null;
+// Hears of it after everything the mouse is on did.
+void _press(PointerEvent e) {
+  if (e is PointerDownEvent) _finger = e.kind == PointerDeviceKind.touch || e.kind == PointerDeviceKind.stylus;
+  if (e is! PointerHoverEvent) return;
+  ownMenu(_own);
+  _own = false;
+}
+
+/// Where a right click opens a menu of ours. Everywhere else it is the browser's: Back, Paste, Open link in a new tab.
+/// Decided while the mouse moves: the browser opens its menu before the app hears of the click.
+class OwnMenu extends StatelessWidget {
+  final Widget child;
+  const OwnMenu({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      kIsWeb ? Listener(onPointerHover: (_) => _own = true, behavior: HitTestBehavior.opaque, child: child) : child;
+}
 
 /// Call at start, so menus know whether they are opened by a finger or a mouse.
 void watchPresses() {
@@ -114,10 +156,12 @@ Future<void> showContextMenu(BuildContext context, Offset at, List<MenuAction> i
   // any desktop, so it is noted here and sent again once this menu is gone.
   Offset? again;
   void watch(PointerEvent e) {
+    ownMenu(true); // also on the backdrop
     if (e is PointerDownEvent) again = e.buttons == kSecondaryButton ? e.position : null;
   }
 
-  GestureBinding.instance.pointerRouter.addGlobalRoute(watch);
+  // Once the click that opened this menu is over, or it would count as one elsewhere and open the menu again.
+  scheduleMicrotask(() => GestureBinding.instance.pointerRouter.addGlobalRoute(watch));
   final chosen = await showMenu<int>(
     context: context,
     position: pos,
@@ -201,18 +245,20 @@ class ContextMenuArea extends StatelessWidget {
   const ContextMenuArea({super.key, required this.child, required this.onMenu, this.onHold});
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onSecondaryTapDown: (d) => onMenu(d.globalPosition),
+  Widget build(BuildContext context) => OwnMenu(
     child: GestureDetector(
-      // Not for the mouse: holding its button is the start of a drag.
-      supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus},
-      onLongPressStart: (d) {
-        if (onHold == null) return onMenu(d.globalPosition);
-        Feedback.forLongPress(context); // Android: the phone answers with a short buzz
-        onHold!();
-      },
-      child: child,
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: (d) => onMenu(d.globalPosition),
+      child: GestureDetector(
+        // Not for the mouse: holding its button is the start of a drag.
+        supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus},
+        onLongPressStart: (d) {
+          if (onHold == null) return onMenu(d.globalPosition);
+          Feedback.forLongPress(context); // Android: the phone answers with a short buzz
+          onHold!();
+        },
+        child: child,
+      ),
     ),
   );
 }
@@ -515,7 +561,12 @@ Future<bool> confirm(
     context: context,
     builder: (c) => AlertDialog(
       title: Text(title),
-      content: body == null ? null : ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: body),
+      content: body == null
+          ? null
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Copyable(child: body),
+            ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
         FilledButton(
@@ -560,11 +611,11 @@ class FieldWithButton extends StatelessWidget {
   );
 }
 
+bool get _mac => defaultTargetPlatform == TargetPlatform.macOS;
+
 /// Ctrl+key, or Cmd+key on a Mac.
-SingleActivator ctrl(LogicalKeyboardKey key) {
-  final mac = defaultTargetPlatform == TargetPlatform.macOS;
-  return SingleActivator(key, control: !mac, meta: mac);
-}
+SingleActivator ctrl(LogicalKeyboardKey key) => SingleActivator(key, control: !_mac, meta: _mac);
+String ctrlKey(String key) => _mac ? '⌘$key' : 'Ctrl+$key';
 
 /// Files dropped from the computer onto [child]. Only those with one of [extensions] are read and handed over (none:
 /// an empty list). Ignores drops while its tab is hidden or something is open above it. [label] says what a drop

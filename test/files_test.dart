@@ -33,10 +33,12 @@ void main() {
   late Place place;
   late Server me;
   num free = 500e9;
+  Map<String, FileEntry>? bin; // by id; null: a server without a trash
 
   setUp(() {
     watchPresses();
     free = 500e9;
+    bin = null;
     disk = {
       for (final e in [
         entry('Series', dir: true, day: 5),
@@ -63,7 +65,24 @@ void main() {
             if (parentOf(e.path) == r.uri.queryParameters['path']) e.toJson(),
         ];
       }
-      if (r.uri.path == '/v1/fs/usage') out = {'free': free, 'total': 1e12};
+      if (r.uri.path == '/v1/fs/usage') {
+        out = {'free': free, 'total': 1e12, if (bin != null) 'trash': bin!.values.fold<int>(0, (n, e) => n + e.size)};
+      }
+      if (r.uri.path == '/v1/trash' && r.method == 'GET') {
+        out = {
+          'days': 7,
+          'items': [
+            for (final MapEntry(key: id, value: e) in bin!.entries)
+              {...e.toJson(), 'id': id, 'deletedAt': '2026-12-30T12:00:00Z'},
+          ],
+        };
+      }
+      if (r.uri.path == '/v1/trash/restore') {
+        final id = jsonDecode(body)['id'] as String, e = bin!.remove(id)!;
+        disk[e.path] = e;
+        asked.add('restore $id');
+        out = {'path': e.path};
+      }
       if (r.uri.path == '/v1/fs/largest') out = [disk['/film 10.mkv']!.toJson()];
       if (r.uri.path == '/v1/jobs') {
         out = [
@@ -88,10 +107,24 @@ void main() {
         disk[path] = FileEntry(name: path.split('/').last, path: path, dir: true, modTime: DateTime(2026, 12));
         out = {};
       }
-      if (r.method == 'DELETE') {
-        disk.remove(r.uri.queryParameters['path']);
-        asked.add('delete ${r.uri.queryParameters['path']}');
+      if (r.method == 'DELETE' && r.uri.path == '/v1/trash') {
+        final id = r.uri.queryParameters['id'];
+        id == null ? bin!.clear() : bin!.remove(id);
+        asked.add('empty ${id ?? 'all'}');
         out = {};
+      }
+      if (r.method == 'DELETE' && r.uri.path == '/v1/fs') {
+        final path = r.uri.queryParameters['path']!;
+        final forever = bin == null || r.uri.queryParameters['forever'] == 'true';
+        asked.add('delete $path${forever ? ' for good' : ''}');
+        if (!forever && path == '/Backup') {
+          r.response.statusCode = 422;
+          out = {'detail': "this can't go to the trash: invalid cross-device link"};
+        } else {
+          final e = disk.remove(path)!, id = 'id${bin?.length ?? 0}';
+          if (!forever) bin![id] = e;
+          out = {'trash': forever ? '' : id};
+        }
       }
       if (out == null) r.response.statusCode = 404;
       r.response.write(jsonEncode(out ?? {}));
@@ -275,6 +308,136 @@ void main() {
     await end(t);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets('the search a magnifier or "/" opens takes the keyboard from the list', (t) async {
+    await show(t, const Size(420, 800));
+    files.selection.focus.requestFocus();
+    await t.pump();
+    files.query = '';
+    await t.pumpAndSettle();
+    expect(t.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    await end(t);
+  });
+
+  testWidgets('deleting goes to the trash without asking, and can be taken back there', (t) async {
+    bin = {};
+    await show(t, const Size(1000, 800));
+    files.selection.choose('/film 10.mkv');
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(t);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(asked, ['delete /film 10.mkv']);
+    expect(find.text('6 items · 500 GB free on the server · 3.0 GB in the trash'), findsOneWidget);
+    await t.tap(find.text('Undo'));
+    await settle(t);
+    expect(names(), contains('film 10.mkv'));
+
+    // The same from the trash itself.
+    files.selection.choose('/film 10.mkv');
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(t);
+    await t.tap(find.byTooltip('Trash'));
+    await settle(t);
+    expect(find.textContaining('stay here for 7 days'), findsOneWidget);
+    expect(find.textContaining('3.0 GB · '), findsOneWidget);
+    await t.tap(find.byTooltip('Put back'));
+    await settle(t);
+    expect(names(), contains('film 10.mkv'));
+    expect(find.textContaining('Nothing in it.'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape); // although the button that had the keyboard is gone
+    await settle(t);
+    expect(find.textContaining('Nothing in it.'), findsNothing);
+
+    // Emptying it is final, so that asks.
+    asked.clear();
+    files.selection.choose('/notes.txt');
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(t);
+    await t.tap(find.byTooltip('Trash'));
+    await settle(t);
+    await t.tap(find.text('Empty the trash (500 B)'));
+    await settle(t);
+    await t.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await settle(t);
+    expect(bin, hasLength(1));
+    await t.tap(find.text('Empty the trash (500 B)'));
+    await settle(t);
+    await t.tap(find.widgetWithText(FilledButton, 'Empty the trash'));
+    await settle(t);
+    expect(bin, isEmpty);
+    expect(asked, ['delete /notes.txt', 'empty all']);
+    await end(t);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('for good only after asking: Shift+Del, and what the trash can not take', (t) async {
+    bin = {};
+    await show(t, const Size(1000, 800));
+    files.selection.choose('/notes.txt');
+    await t.pump();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.delete);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await settle(t);
+    expect(find.text('Delete notes.txt for good?'), findsOneWidget);
+    expect(asked, isEmpty);
+    await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle(t);
+    expect(asked, ['delete /notes.txt for good']);
+    expect(bin, isEmpty);
+
+    asked.clear();
+    files.selection.choose('/Backup');
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.delete);
+    await settle(t);
+    expect(find.textContaining('no room for it in the trash'), findsOneWidget);
+    await t.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await settle(t);
+    expect(asked, ['delete /Backup']);
+    expect(names(), contains('Backup'));
+    await end(t);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a phone has the trash in the menu of the folder; it counts as free space', (t) async {
+    bin = {'old': entry('old.mkv', size: 60000000000)};
+    free = 3e9;
+    await show(t, const Size(360, 640), phone: true);
+    expect(find.textContaining('nearly full'), findsNothing);
+    await t.tap(find.descendant(of: find.byType(AppBar), matching: find.byTooltip('More')));
+    await settle(t, seconds: 1);
+    await t.tap(find.text('Trash'));
+    await settle(t, seconds: 1);
+    expect(find.text('Empty the trash (60.0 GB)'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await end(t);
+  });
+
+  testWidgets('the trash fits small windows and large text', (t) async {
+    for (final (size, text) in const [
+      (Size(320, 568), 1.0),
+      (Size(320, 568), 2.0),
+      (Size(640, 340), 1.3),
+      (Size(700, 500), 2.0),
+    ]) {
+      bin = {
+        for (var i = 0; i < 12; i++)
+          'id$i': entry(
+            'Lecture recording - Introduction to Distributed Systems (part $i of 12) [1080p].mp4',
+            size: 1200,
+          ),
+      };
+      await show(t, size, text: text);
+      files.selection.clear();
+      await t.tap(find.byTooltip('Trash'));
+      await settle(t, seconds: 1);
+      expect(find.textContaining('Empty the trash ('), findsOneWidget, reason: '$size $text');
+      expect(t.takeException(), isNull, reason: '$size $text');
+      await end(t);
+    }
+  });
+
   testWidgets('a nearly full server says so, and leads to the largest files', (t) async {
     free = 3e9;
     await show(t, const Size(400, 800));
@@ -312,7 +475,7 @@ void main() {
     await settle(t);
     await t.tap(find.widgetWithText(FilledButton, 'Delete'));
     await settle(t);
-    expect(asked, ['delete /film 2.mkv']);
+    expect(asked, ['delete /film 2.mkv for good'], reason: 'this server has no trash, so it asked first');
     expect(find.text('Files'), findsOneWidget);
 
     await t.tap(find.byTooltip('Search this folder'));

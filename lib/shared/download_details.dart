@@ -136,7 +136,7 @@ class _DownloadDetailsState extends State<DownloadDetails> with Says {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: SelectableText(d.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              child: Text(d.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             ),
           ),
           if (widget.onClose != null)
@@ -164,7 +164,7 @@ class _DownloadDetailsState extends State<DownloadDetails> with Says {
       if (details.isNotEmpty) ...[
         const SizedBox(height: 16),
         const _Head('What the server said'),
-        SelectableText(details, style: muted),
+        Text(details, style: muted),
       ],
       if (!d.over && !d.failed && (torrent || d.kind == 'web'))
         SwitchListTile(
@@ -179,9 +179,7 @@ class _DownloadDetailsState extends State<DownloadDetails> with Says {
       const _Head('Source'),
       Row(
         children: [
-          Expanded(
-            child: Text(d.source, maxLines: 3, overflow: TextOverflow.ellipsis, style: muted),
-          ),
+          Expanded(child: Text(d.source, style: muted)),
           IconButton(
             icon: const Icon(Icons.copy, size: 18),
             tooltip: 'Copy the source',
@@ -207,37 +205,39 @@ class _DownloadDetailsState extends State<DownloadDetails> with Says {
     return Material(
       color: cs.surface,
       // Only what is on screen is built: a torrent can have thousands of files.
-      child: ListView.builder(
-        padding: const EdgeInsets.only(top: 8, bottom: 32),
-        itemCount: top.length + (rows.isEmpty ? 0 : rows.length + 2),
-        itemBuilder: (_, i) {
-          if (i < top.length) {
-            final inset = top[i] is Peers ? 4.0 : 20.0; // a group brings 16 of its own
-            return Padding(padding: EdgeInsets.fromLTRB(inset, 0, min(inset, 12), 0), child: top[i]);
-          }
-          i -= top.length;
-          if (i == 0) {
-            return AllFilesRow(
-              rows,
-              // Leaving out all of them would be removing the download.
-              onChanged: choosable && rows.any((f) => !f.wanted)
-                  ? (_) => _want(rows.where((f) => !f.wanted).toList(), true)
-                  : null,
+      child: Copyable(
+        child: ListView.builder(
+          padding: const EdgeInsets.only(top: 8, bottom: 32),
+          itemCount: top.length + (rows.isEmpty ? 0 : rows.length + 2),
+          itemBuilder: (_, i) {
+            if (i < top.length) {
+              final inset = top[i] is Peers ? 4.0 : 20.0; // a group brings 16 of its own
+              return Padding(padding: EdgeInsets.fromLTRB(inset, 0, min(inset, 12), 0), child: top[i]);
+            }
+            i -= top.length;
+            if (i == 0) {
+              return AllFilesRow(
+                rows,
+                // Leaving out all of them would be removing the download.
+                onChanged: choosable && rows.any((f) => !f.wanted)
+                    ? (_) => _want(rows.where((f) => !f.wanted).toList(), true)
+                    : null,
+              );
+            }
+            if (i > rows.length) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 12, 0),
+                child: Text(choosable ? 'Files without a tick are skipped.' : '', style: muted),
+              );
+            }
+            final f = rows[i - 1];
+            final only = f.wanted && rows.where((x) => x.wanted).length == 1;
+            return TorrentFileRow(
+              f,
+              onChanged: choosable && !only && !(f.wanted && f.complete) ? (v) => _want([f], v) : null,
             );
-          }
-          if (i > rows.length) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 12, 0),
-              child: Text(choosable ? 'Files without a tick are skipped.' : '', style: muted),
-            );
-          }
-          final f = rows[i - 1];
-          final only = f.wanted && rows.where((x) => x.wanted).length == 1;
-          return TorrentFileRow(
-            f,
-            onChanged: choosable && !only && !(f.wanted && f.complete) ? (v) => _want([f], v) : null,
-          );
-        },
+          },
+        ),
       ),
     );
   }

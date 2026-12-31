@@ -12,6 +12,7 @@ import 'launch.dart';
 import 'media.dart';
 import '../core/phone_addons.dart';
 import 'scroll_row.dart';
+import 'search_field.dart';
 import 'ui.dart';
 import 'window.dart';
 
@@ -47,6 +48,7 @@ class _DiscoverViewState extends State<DiscoverView> {
   List<Map<String, dynamic>>? _rows;
   String _error = '', _query = '';
   final _search = TextEditingController();
+  final _focus = FocusNode();
 
   @override
   void initState() {
@@ -58,6 +60,7 @@ class _DiscoverViewState extends State<DiscoverView> {
   void dispose() {
     _api.close();
     _search.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -91,28 +94,32 @@ class _DiscoverViewState extends State<DiscoverView> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: TextField(
-              controller: _search,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Search movies and series',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close),
-                        tooltip: 'Clear',
-                        onPressed: () {
-                          _search.clear();
-                          _query = '';
-                          _load();
-                        },
-                      ),
+            child: SearchHere(
+              focus: _focus,
+              child: TextField(
+                controller: _search,
+                focusNode: _focus,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: 'Search movies and series',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          tooltip: 'Clear',
+                          onPressed: () {
+                            _search.clear();
+                            _query = '';
+                            _load();
+                          },
+                        ),
+                ),
+                onSubmitted: (v) {
+                  _query = v.trim();
+                  _load();
+                },
               ),
-              onSubmitted: (v) {
-                _query = v.trim();
-                _load();
-              },
             ),
           ),
           if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(_error)),

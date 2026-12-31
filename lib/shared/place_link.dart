@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../state/place.dart';
 
 /// Something to click that leads to a place. On the web a real link: a middle or Ctrl click opens it in a new tab, and
-/// then this one must stay where it is (see web/links.js).
+/// then this one must stay where it is (see web/page.js).
 class PlaceLink extends StatelessWidget {
   final Place place;
   final List<String> to;

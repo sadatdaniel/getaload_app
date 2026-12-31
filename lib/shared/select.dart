@@ -91,17 +91,19 @@ class SelectArea extends StatelessWidget {
         ctrl(LogicalKeyboardKey.keyA): s.all,
         ...shortcuts,
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: clear,
-        onSecondaryTapDown: onMenu == null
-            ? null
-            : (d) {
-                clear();
-                onMenu!(d.globalPosition);
-              },
-        child: child,
+      child: OwnMenu(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: clear,
+          onSecondaryTapDown: onMenu == null
+              ? null
+              : (d) {
+                  clear();
+                  onMenu!(d.globalPosition);
+                },
+          child: child,
+        ),
       ),
     );
   }

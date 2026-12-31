@@ -87,7 +87,7 @@ class DownloadTools {
                 onChanged: (v) => set(() => files = v ?? false),
                 title: const Text('Also delete its files on the server'),
                 subtitle: d.over
-                    ? null
+                    ? (downloads.hasTrash ? const Text('They go to the trash first.') : null)
                     : const Text('Unfinished downloads: the partial data cannot be resumed once removed.'),
                 contentPadding: EdgeInsets.zero,
               ),

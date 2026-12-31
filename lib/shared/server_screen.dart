@@ -44,6 +44,7 @@ class _ServerScreenState extends State<ServerScreen> with Says {
     _loadAddons();
     _loadSubtitles();
     _loadPlayback();
+    _loadLimits();
   }
 
   @override
@@ -471,6 +472,74 @@ class _ServerScreenState extends State<ServerScreen> with Says {
     _loadAddons();
   }
 
+  // ---- speed limits ----
+
+  Map<String, dynamic>? _limits; // bytes per second, 0: none
+
+  Future<void> _loadLimits() async {
+    try {
+      final l = await _api.call('GET', '/v1/limits') as Map<String, dynamic>;
+      if (mounted) setState(() => _limits = l);
+    } catch (_) {} // the rows stay hidden
+  }
+
+  Widget _limitRow(String key, String title, String what) {
+    final now = _limits![key] as num;
+    return SettingsRow(
+      title: title,
+      subtitle: '${now == 0 ? 'No limit' : 'At most ${fmtBytes(now)}/s'}. $what',
+      onTap: () async {
+        final next = await _askLimit(title, now);
+        if (next == null || next == now) return;
+        try {
+          await _admin.call('PUT', '/v1/limits', {'down': _limits!['down'], 'up': _limits!['up'], key: next});
+        } catch (e) {
+          tell(e);
+        }
+        await _loadLimits();
+      },
+    );
+  }
+
+  // Null: cancelled.
+  Future<int?> _askLimit(String title, num now) async {
+    final c = TextEditingController(text: now == 0 ? '' : '${now / 1e6}'.replaceFirst(RegExp(r'\.0$'), ''));
+    int? value() {
+      final s = c.text.trim().replaceAll(',', '.');
+      final n = s.isEmpty ? 0.0 : double.tryParse(s);
+      return n == null || n < 0 || !n.isFinite ? null : (n * 1e6).round();
+    }
+
+    var wrong = false;
+    return showDialog<int>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) {
+          void save() => value() == null ? set(() => wrong = true) : Navigator.pop(d, value());
+          return AlertDialog(
+            title: Text(title),
+            content: TextField(
+              controller: c,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                hintText: 'No limit',
+                suffixText: 'MB/s',
+                helperText: 'Leave it empty for no limit.',
+                errorText: wrong ? 'A number, such as 5 or 2.5' : null,
+              ),
+              onSubmitted: (_) => save(),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+              FilledButton(onPressed: save, child: const Text('Save')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   // ---- ports ----
 
   Map<String, dynamic>? _ports;
@@ -579,9 +648,20 @@ class _ServerScreenState extends State<ServerScreen> with Says {
                 ),
             ],
           ),
+        if (on == 'network' && _limits != null)
+          SettingsGroup(
+            title: 'Speed limits',
+            description:
+                'So downloads leave some of the connection to others. Watching and saving to a device keep '
+                'their full speed.',
+            children: [
+              _limitRow('down', 'Downloads', 'Everything the server downloads, together.'),
+              _limitRow('up', 'Uploads', 'What torrents send to others.'),
+            ],
+          ),
         if (on == 'network')
           SettingsGroup(
-            title: 'Network',
+            title: 'Torrent port',
             description: 'Torrents are faster when other peers can connect to this server.',
             children: [
               if (p == null)

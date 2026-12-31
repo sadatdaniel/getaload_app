@@ -1,18 +1,21 @@
 // The web client's frame: a website with a header of links; small windows get the bar at the bottom instead.
 import 'package:flutter/material.dart';
 
+import '../core/device.dart';
 import '../core/servers.dart';
 import '../shared/files.dart';
 import '../shared/library.dart';
 import '../shared/person.dart';
 import '../shared/place_link.dart';
 import '../shared/sections.dart';
+import '../shared/ui.dart';
 import '../shared/window.dart';
 import '../state/downloads.dart';
 import '../state/files.dart';
 import '../state/media.dart';
 import '../state/place.dart';
 import 'downloads.dart';
+import 'shortcuts.dart';
 
 class WebShell extends StatelessWidget {
   final Servers servers;
@@ -39,6 +42,15 @@ class WebShell extends StatelessWidget {
     mediaPage: MediaPage(media: media, place: place),
     builder: (context, sections, shown, pages) {
       final size = WindowSize.of(context), cs = Theme.of(context).colorScheme;
+      final keys = [
+        if (isDesktop)
+          MenuAction(
+            'Keyboard shortcuts',
+            icon: Icons.keyboard_outlined,
+            shortcut: '?',
+            onTap: () => showShortcuts(context),
+          ),
+      ];
       if (size.low) {
         return Scaffold(
           body: Row(
@@ -47,7 +59,7 @@ class WebShell extends StatelessWidget {
                 sections: sections,
                 shown: shown,
                 place: place,
-                top: PersonButton(servers: servers, place: place, small: true),
+                top: PersonButton(servers: servers, place: place, small: true, more: keys),
               ),
               const VerticalDivider(width: 1),
               Expanded(child: pages),
@@ -55,7 +67,7 @@ class WebShell extends StatelessWidget {
           ),
         );
       }
-      final person = PersonButton(servers: servers, place: place, small: !size.expanded);
+      final person = PersonButton(servers: servers, place: place, small: !size.expanded, more: keys);
       final logo = [
         Icon(Icons.downloading, color: cs.primary),
         if (size.compact || size.expanded) ...[const SizedBox(width: 8), const Text('GetALoad')],

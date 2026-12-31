@@ -59,6 +59,9 @@ String parentOf(String path) => path.lastIndexOf('/') <= 0 ? '/' : path.substrin
 /// What a download says about a file: how far it is (-1: can't be told; null: complete), and whether it is in the cloud.
 typedef FileStatus = ({String? job, int? percent, bool cloud});
 
+/// What brings the deleted ones back, what went wrong, and those the trash can't take.
+typedef Binned = ({List<String> ids, List<String> failed, List<FileEntry> stuck});
+
 /// What was moved, from and to, and what went wrong with the others.
 typedef Moved = ({List<(String, String)> done, List<String> failed});
 
@@ -297,7 +300,32 @@ class Files extends ChangeNotifier {
     Api.filesChanged.value++;
   }
 
-  Future<List<String>> delete(List<FileEntry> es) => each(es, (e) => api.delete(e.path));
+  /// Moves them to the trash.
+  Future<Binned> delete(List<FileEntry> es) async {
+    final ids = <String>[], stuck = <FileEntry>[];
+    final failed = await each(es, (e) async {
+      try {
+        ids.add(await api.delete(e.path));
+      } on ApiError catch (x) {
+        if (x.status != 422) rethrow;
+        stuck.add(e);
+      }
+    });
+    return (ids: ids, failed: failed, stuck: stuck);
+  }
+
+  Future<List<String>> deleteForGood(List<FileEntry> es) => each(es, (e) => api.delete(e.path, forever: true));
+
+  /// Undoes [delete].
+  Future<void> restore(List<String> ids) async {
+    try {
+      for (final id in ids) {
+        await api.restore(id);
+      }
+    } finally {
+      Api.filesChanged.value++;
+    }
+  }
 
   bool within(String folder, FileEntry e) => folder == e.path || folder.startsWith('${e.path}/');
 

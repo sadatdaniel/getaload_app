@@ -1062,6 +1062,12 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
                           },
                         ),
                     ]),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Stats for nerds', style: TextStyle(fontSize: 14)),
+                    value: _stats,
+                    onChanged: (_) => update(_toggleStats),
+                  ),
                 ],
               ),
             ),
@@ -1098,7 +1104,7 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
     final next = list != null && _index + 1 < list.length ? () => _go(1) : null;
     final tools = [
       button(Icons.closed_caption_outlined, 'Subtitles and audio (C)', _tracks),
-      button(Icons.monitor_heart_outlined, 'Stats for nerds (I)', _toggleStats),
+
       button(Icons.tune, 'Playback (S)', _quick),
       button(Icons.open_in_new, 'Open with', _openWith),
     ];
@@ -1170,103 +1176,106 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
       backgroundColor: Colors.black,
       // Controls, subtitles and overlays stay clear of the notch and rounded corners (landscape especially).
       body: SafeArea(
-        child: FileDrop(
-          extensions: FileEntry.subtitleExts,
-          label: (_) => 'Drop to show these subtitles',
-          onDrop: (files, _) => _addFiles(files),
-          child: CallbackShortcuts(
-            bindings: _shortcuts(step),
-            child: Focus(
-              focusNode: _keys,
-              autofocus: true,
-              // A click or tap on the video or its controls takes the keyboard focus; take it back, or Escape and the
-              // other shortcuts stop working after the first click.
-              child: Listener(
-                onPointerDown: (e) => e.buttons == kSecondaryButton ? _playerMenu(e.position) : null,
-                onPointerUp: (e) {
-                  _keys.requestFocus();
-                  _doubleClick(e);
-                },
-                child: Transform.translate(
-                  offset: Offset(0, _drag),
-                  child: Opacity(
-                    opacity: (1 - _drag / 500).clamp(0.4, 1.0),
-                    child: Stack(
-                      children: [
-                        MaterialVideoControlsTheme(
-                          normal: touch,
-                          fullscreen: touch,
-                          child: MaterialDesktopVideoControlsTheme(
-                            normal: desktop,
-                            fullscreen: desktop,
-                            child: Video(
-                              controller: _video,
-                              fit: _fit,
-                              controls: isDesktop ? MaterialDesktopVideoControls : MaterialVideoControls,
-                              // Hidden: _subtitles draws both lines with their own position and style.
-                              subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
-                            ),
-                          ),
-                        ),
-                        if (!isDesktop)
-                          Positioned.fill(
-                            child: Row(
-                              children: [
-                                const Spacer(),
-                                Expanded(
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.translucent, // taps still reach the controls
-                                    onVerticalDragUpdate: (d) =>
-                                        setState(() => _drag = (_drag + d.delta.dy).clamp(0.0, 600.0)),
-                                    onVerticalDragEnd: _dragEnd,
-                                    onVerticalDragCancel: () => setState(() => _drag = 0),
-                                  ),
-                                ),
-                                const Spacer(),
-                              ],
-                            ),
-                          ),
-                        // Our two subtitle lines (media_kit's own view is hidden), and the stats overlay. Neither takes taps.
-                        IgnorePointer(
-                          child: _mpv == null
-                              ? StreamBuilder(
-                                  stream: _player.stream.position, // about four times a second
-                                  builder: (c, _) => _subtitles(_subs.linesAt(_player.state.position)),
-                                )
-                              : StreamBuilder<List<String>>(
-                                  stream: _player.stream.subtitle,
-                                  initialData: _player.state.subtitle,
-                                  builder: (c, snap) => _subtitles(snap.data ?? const []),
-                                ),
-                        ),
-                        if (_stats) Positioned(top: 64, left: 12, child: IgnorePointer(child: _statsBox())),
-                        if (_upNext != null)
-                          Positioned(
-                            right: 16,
-                            bottom: 96,
-                            width: min(340, MediaQuery.sizeOf(context).width - 32),
-                            child: _upNextBox(),
-                          ),
-                        if (_error.isNotEmpty)
-                          Positioned(
-                            left: 16,
-                            right: 16,
-                            bottom: 96,
-                            child: Material(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(16),
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Text(
-                                  kIsWeb
-                                      ? _error
-                                      : "Can't play this: $_error. Try \"Open with\" or the software decoder.",
-                                  style: const TextStyle(color: Colors.white),
-                                ),
+        child: OwnMenu(
+          child: FileDrop(
+            extensions: FileEntry.subtitleExts,
+            label: (_) => 'Drop to show these subtitles',
+            onDrop: (files, _) => _addFiles(files),
+            child: CallbackShortcuts(
+              bindings: _shortcuts(step),
+              child: Focus(
+                focusNode: _keys,
+                autofocus: true,
+                // A click or tap on the video or its controls takes the keyboard focus; take it back, or Escape and the
+                // other shortcuts stop working after the first click.
+                child: Listener(
+                  onPointerDown: (e) => e.buttons == kSecondaryButton ? _playerMenu(e.position) : null,
+                  onPointerUp: (e) {
+                    // Not from the menu a right click has just opened.
+                    if (ModalRoute.of(context)?.isCurrent ?? false) _keys.requestFocus();
+                    _doubleClick(e);
+                  },
+                  child: Transform.translate(
+                    offset: Offset(0, _drag),
+                    child: Opacity(
+                      opacity: (1 - _drag / 500).clamp(0.4, 1.0),
+                      child: Stack(
+                        children: [
+                          MaterialVideoControlsTheme(
+                            normal: touch,
+                            fullscreen: touch,
+                            child: MaterialDesktopVideoControlsTheme(
+                              normal: desktop,
+                              fullscreen: desktop,
+                              child: Video(
+                                controller: _video,
+                                fit: _fit,
+                                controls: isDesktop ? MaterialDesktopVideoControls : MaterialVideoControls,
+                                // Hidden: _subtitles draws both lines with their own position and style.
+                                subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
                               ),
                             ),
                           ),
-                      ],
+                          if (!isDesktop)
+                            Positioned.fill(
+                              child: Row(
+                                children: [
+                                  const Spacer(),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.translucent, // taps still reach the controls
+                                      onVerticalDragUpdate: (d) =>
+                                          setState(() => _drag = (_drag + d.delta.dy).clamp(0.0, 600.0)),
+                                      onVerticalDragEnd: _dragEnd,
+                                      onVerticalDragCancel: () => setState(() => _drag = 0),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                ],
+                              ),
+                            ),
+                          // Our two subtitle lines (media_kit's own view is hidden), and the stats overlay. Neither takes taps.
+                          IgnorePointer(
+                            child: _mpv == null
+                                ? StreamBuilder(
+                                    stream: _player.stream.position, // about four times a second
+                                    builder: (c, _) => _subtitles(_subs.linesAt(_player.state.position)),
+                                  )
+                                : StreamBuilder<List<String>>(
+                                    stream: _player.stream.subtitle,
+                                    initialData: _player.state.subtitle,
+                                    builder: (c, snap) => _subtitles(snap.data ?? const []),
+                                  ),
+                          ),
+                          if (_stats) Positioned(top: 64, left: 12, child: IgnorePointer(child: _statsBox())),
+                          if (_upNext != null)
+                            Positioned(
+                              right: 16,
+                              bottom: 96,
+                              width: min(340, MediaQuery.sizeOf(context).width - 32),
+                              child: _upNextBox(),
+                            ),
+                          if (_error.isNotEmpty)
+                            Positioned(
+                              left: 16,
+                              right: 16,
+                              bottom: 96,
+                              child: Material(
+                                color: Colors.black87,
+                                borderRadius: BorderRadius.circular(16),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(
+                                    kIsWeb
+                                        ? _error
+                                        : "Can't play this: $_error. Try \"Open with\" or the software decoder.",
+                                    style: const TextStyle(color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -12,12 +12,14 @@ class PersonButton extends StatelessWidget {
   final Place place;
   final bool small; // only the initial
   final bool withServers; // also switches servers (Android)
+  final List<MenuAction> more; // what only the web has
   const PersonButton({
     super.key,
     required this.servers,
     required this.place,
     this.small = false,
     this.withServers = false,
+    this.more = const [],
   });
 
   @override
@@ -40,6 +42,7 @@ class PersonButton extends StatelessWidget {
       if (s.user.isNotEmpty)
         MenuAction('Your devices', icon: Icons.devices_outlined, onTap: () => place.go(['settings', 'devices'])),
       MenuAction('Settings', icon: Icons.settings_outlined, onTap: () => place.go(['settings'])),
+      ...more,
       if (s.user.isNotEmpty) MenuAction('Sign out', icon: Icons.logout, onTap: () => signOutHere(context, servers, s)),
       if (withServers) ...[const MenuAction.divider(), ...serverActions(context, servers)],
     ]);

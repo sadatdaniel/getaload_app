@@ -109,7 +109,8 @@ void main() {
     p.onSaved = (s) => saved.add(s.target.split(RegExp(r'[/\\]')).last);
     await p.start(servers);
     await p.save(me, [file('film.mkv'), file('film.mkv')]);
-    await until(() => p.list.isEmpty && told.last == 'rest');
+    await until(() => saved.length == 2 && told.last == 'rest');
+    expect(p.list, isEmpty);
     expect(here('film.mkv').readAsBytesSync(), film);
     expect(here('film (1).mkv').readAsBytesSync(), film);
     expect(saved.toSet(), {'film.mkv', 'film (1).mkv'});

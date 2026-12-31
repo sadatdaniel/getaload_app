@@ -103,7 +103,7 @@ List<Topic> settingsTopics(Servers servers, Server server) {
         srvGroup,
         'network',
         'Network',
-        'Whether peers can reach the torrent port',
+        'Speed limits, and whether peers can reach the torrent port',
         Icons.lan_outlined,
         (s) => srv(s, 'network'),
       ),

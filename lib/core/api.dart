@@ -194,13 +194,17 @@ class FileEntry {
   bool get viewable => !dir && (textExts.contains(ext) || imageExts.contains(ext) || ext == 'pdf');
 }
 
-/// The disk of the server, in bytes.
-typedef Space = ({num free, num total});
+/// Something in the trash: [entry] is what it was, and where.
+typedef Deleted = ({String id, FileEntry entry, DateTime at});
+
+/// The disk of the server, in bytes. [trash] is what the person's trash holds; null: servers before v0.9 have none.
+typedef Space = ({num free, num total, num? trash});
 
 extension SpaceLeft on Space {
-  /// Under a tenth, but 50 GB are enough on any disk.
-  bool get low => total > 0 && free < total / 10 && free < 50e9;
+  /// Under a tenth, but 50 GB are enough on any disk. The trash makes way by itself, so it counts as free.
+  bool get low => total > 0 && free + (trash ?? 0) < total / 10 && free + (trash ?? 0) < 50e9;
   String get text => '${fmtBytes(free)} free';
+  String get trashText => (trash ?? 0) > 0 ? '${fmtBytes(trash!)} in the trash' : '';
 }
 
 class Api {
@@ -283,11 +287,33 @@ class Api {
   Future<void> mkdir(String path) => call('POST', '/v1/fs/mkdir', {'path': path});
   Future<void> move(String from, String to) => call('POST', '/v1/fs/move', {'from': from, 'to': to});
   Future<void> copy(String from, String to) => call('POST', '/v1/fs/copy', {'from': from, 'to': to});
-  Future<void> delete(String path) => call('DELETE', '/v1/fs?path=${_q(path)}');
+
+  /// Moves it to the trash and returns what [restore] takes; '' when it is gone for good. The status 422 says that the
+  /// trash can't take it.
+  Future<String> delete(String path, {bool forever = false}) async =>
+      (await call('DELETE', '/v1/fs?path=${_q(path)}${forever ? '&forever=true' : ''}'))?['trash'] ?? '';
+
+  /// What was deleted, the last first, and how long it stays.
+  Future<({int days, List<Deleted> items})> trash() async {
+    final t = await call('GET', '/v1/trash');
+    return (
+      days: t['days'] as int,
+      items: [
+        for (final d in t['items'] as List)
+          (id: d['id'] as String, entry: FileEntry.fromJson(d), at: DateTime.parse(d['deletedAt']).toLocal()),
+      ],
+    );
+  }
+
+  /// Puts it back where it was and returns its path: a new name when another file took its place.
+  Future<String> restore(String id) async => (await call('POST', '/v1/trash/restore', {'id': id}))['path'];
+
+  /// Deletes one for good, or all.
+  Future<void> emptyTrash([String? id]) => call('DELETE', '/v1/trash${id == null ? '' : '?id=${_q(id)}'}');
   Future<void> toDrive(String path, {bool move = false}) => call('POST', '/v1/copy', {'path': path, 'move': move});
   Future<Space> space() async {
     final u = await call('GET', '/v1/fs/usage');
-    return (free: u['free'] as num? ?? 0, total: u['total'] as num? ?? 0);
+    return (free: u['free'] as num? ?? 0, total: u['total'] as num? ?? 0, trash: u['trash'] as num?);
   }
 
   /// The files that take the most space, largest first.

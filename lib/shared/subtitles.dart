@@ -308,7 +308,7 @@ class _FindState extends State<_Find> {
   Future<void> _delete(String url) => _try(url, () async {
     await widget.drop?.call(_saved[url]!);
     if (_shown == url) _shown = '';
-    await widget.api.delete(_saved[url]!); // only ever one this window saved itself
+    await widget.api.delete(_saved[url]!, forever: true); // only ever one this window saved itself
     _saved.remove(url);
     Api.filesChanged.value++;
   });

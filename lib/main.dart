@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
+
 import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'android/notices.dart';
@@ -14,6 +14,7 @@ import 'core/servers.dart';
 import 'core/settings.dart';
 import 'shared/discover.dart';
 import 'shared/download_details.dart';
+import 'shared/focus_ring.dart';
 import 'shared/pair.dart';
 import 'shared/settings_screen.dart';
 import 'shared/theme.dart';
@@ -27,13 +28,13 @@ import 'state/phone.dart';
 import 'state/place.dart';
 import 'web/history.dart';
 import 'web/shell.dart';
+import 'web/shortcuts.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy(); // /files/Series instead of /#/files/Series
   if (kIsWeb) SemanticsBinding.instance.ensureSemantics(); // screen readers (and browser automation) on web
-  // Right click shows our own menus only, not the browser's.
-  if (kIsWeb) BrowserContextMenu.disableContextMenu();
+
   await AppSettings.instance.load();
   final servers = Servers();
   await servers.load();
@@ -101,7 +102,7 @@ class _AppState extends State<App> {
                 insetPadding: EdgeInsets.fromLTRB(16, 5, size.compact ? 16 : size.width - 416, 16),
               ),
             ),
-            child: child!,
+            child: FocusRing(child: child!),
           );
         },
         routerConfig: _router,
@@ -264,7 +265,7 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
       listenable: Listenable.merge([_downloads]),
       builder: (context, child) =>
           Title(title: _downloads?.title ?? 'GetALoad', color: Theme.of(context).colorScheme.primary, child: child!),
-      child: pages,
+      child: WebShortcuts(navigator: navigatorKey, place: place, files: _files, child: pages),
     );
   }
 }

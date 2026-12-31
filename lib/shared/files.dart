@@ -202,6 +202,7 @@ class _FilesPageState extends State<FilesPage> with Says {
                 ],
                 const SizedBox(width: 4),
                 _look(),
+                ?_trash(),
               ] else ...[
                 IconButton(
                   icon: const Icon(Icons.search),
@@ -214,10 +215,15 @@ class _FilesPageState extends State<FilesPage> with Says {
                     tooltip: 'New folder',
                     onPressed: _tools.newFolder,
                   ),
+                ?_trash(),
               ],
             ],
           ),
   );
+
+  Widget? _trash() => _files.downloads.hasTrash
+      ? IconButton(icon: const Icon(Icons.delete_outline, size: 22), tooltip: 'Trash', onPressed: _tools.trash)
+      : null;
 
   Widget _look() => IconButton(
     icon: Icon(_files.grid ? Icons.view_list_outlined : Icons.grid_view_outlined, size: 22),
@@ -317,8 +323,10 @@ class _FilesPageState extends State<FilesPage> with Says {
           n == 1 ? '1 item' : '$n items',
           if (_files.readOnly)
             'inside an archive, to look at only'
-          else if (space != null)
+          else if (space != null) ...[
             '${space.text} on the server',
+            if (space.trashText.isNotEmpty) space.trashText,
+          ],
         ].join(' · '),
         style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
@@ -456,6 +464,8 @@ class _FilesPageState extends State<FilesPage> with Says {
                     ctrl(LogicalKeyboardKey.keyC): () => _tools.take(_files.chosen, cut: false),
                     ctrl(LogicalKeyboardKey.keyV): _tools.paste,
                     const SingleActivator(LogicalKeyboardKey.delete): () => _tools.delete(_files.chosen),
+                    const SingleActivator(LogicalKeyboardKey.delete, shift: true): () =>
+                        _tools.delete(_files.chosen, forever: true),
                     const SingleActivator(LogicalKeyboardKey.f2): () => _tools.rename(_files.chosen),
                     const SingleActivator(LogicalKeyboardKey.backspace): _files.up,
                     const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _files.up,

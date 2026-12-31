@@ -144,6 +144,7 @@ class Downloads extends ChangeNotifier {
 
   String error = ''; // why there is no list
   Space? space; // on the server's disk
+  bool get hasTrash => space?.trash != null; // deleted files can come back
   DateTime _spaceAt = DateTime(0);
   DateTime? heardAt;
   bool lost = false; // the server can't be reached, for long enough to say so

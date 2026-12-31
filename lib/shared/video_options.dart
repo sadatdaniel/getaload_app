@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/format.dart';
 import '../core/settings.dart';
+import 'subtitles.dart' show langName;
 import 'ui.dart';
 
 /// Rough size of a quality: the largest video-only stream at or below [maxHeight] plus the largest audio stream.
@@ -20,6 +21,21 @@ int estimateSize(List<Map<String, dynamic>> formats, int? maxHeight, {bool audio
   return video == 0 ? 0 : video + audio;
 }
 
+/// What there is to choose, as (server's name, shown name, height). Without the size of the video itself: that is what
+/// "Best" gives.
+List<(String, String, int?)> qualitiesOf(int top) => [
+  ('best', const [1080, 720, 480].contains(top) ? 'Best (${top}p)' : 'Best', null),
+  for (final h in const [1080, 720, 480])
+    if (top == 0 || h < top) ('${h}p', '${h}p', h),
+];
+
+/// "English", "Portuguese (BR)", or the code of a language we have no name for.
+String subtitleName(String code) {
+  final [base, ...rest] = code.split('-');
+  final name = langName(base);
+  return name == null ? code : (rest.isEmpty ? name : '$name (${rest.join('-')})');
+}
+
 /// The extra POST /v1/jobs fields the user picked ({format, container, subs}), or null when cancelled.
 Future<Map<String, dynamic>?> askVideoOptions(BuildContext context, Map<String, dynamic> media) {
   final s = AppSettings.instance;
@@ -27,14 +43,10 @@ Future<Map<String, dynamic>?> askVideoOptions(BuildContext context, Map<String, 
   final formats = ((media['formats'] as List?) ?? []).cast<Map<String, dynamic>>();
   final subtitles = ((media['subtitles'] as List?) ?? []).cast<String>();
   final top = formats.fold<int>(0, (m, f) => ((f['height'] ?? 0) as int) > m ? f['height'] as int : m);
-  // Only qualities the video has (plus Best); a 720p video offers Best and 720p, 480p.
-  final qualities = [
-    ('best', 'Best', null),
-    for (final h in [1080, 720, 480])
-      if (top == 0 || h <= top) ('${h}p', '${h}p', h),
-  ];
+  final qualities = qualitiesOf(top);
   var audio = d['audio'] == true;
-  var quality = qualities.any((q) => q.$1 == d['quality']) ? d['quality'] as String : 'best';
+  final usual = qualities.any((q) => q.$1 == d['quality']) ? d['quality'] as String : 'best';
+  var quality = usual;
   var container = d['container'] == 'mkv' ? 'mkv' : 'mp4';
   var audioFormat = ['m4a', 'opus', 'mp3'].contains(d['audioFormat']) ? d['audioFormat'] as String : 'm4a';
   final subs = {
@@ -123,7 +135,7 @@ Future<Map<String, dynamic>?> askVideoOptions(BuildContext context, Map<String, 
                             children: [
                               for (final l in subtitles)
                                 FilterChip(
-                                  label: Text(l),
+                                  label: Text(subtitleName(l)),
                                   selected: subs.contains(l),
                                   onSelected: (on) => set(() => on ? subs.add(l) : subs.remove(l)),
                                 ),
@@ -155,7 +167,8 @@ Future<Map<String, dynamic>?> askVideoOptions(BuildContext context, Map<String, 
               onPressed: () {
                 s.videoDefaults = {
                   'audio': audio,
-                  'quality': quality,
+                  // Left as it was: this video has less than the usual choice, the next one may not.
+                  'quality': quality == usual ? d['quality'] ?? usual : quality,
                   'container': container,
                   'audioFormat': audioFormat,
                   'subs': subs.toList(),
