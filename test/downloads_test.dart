@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getaload/core/format.dart';
 import 'package:getaload/core/api.dart';
@@ -189,6 +190,24 @@ void main() {
     expect(asked, ['/v1/jobs http://files.test/next.zip']);
     expect(field(t), '');
 
+    // Pasted anywhere on the page: Enter adds it.
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (c) async => c.method == 'Clipboard.getData' ? {'text': 'Look: http://files.test/pasted.zip'} : null,
+    );
+    // On a computer the page takes the keyboard by itself.
+    FocusManager.instance.rootScope.descendants.firstWhere((n) => n.debugLabel == 'downloads').requestFocus();
+    await t.pump();
+    asked.clear();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(t);
+    expect(field(t), 'http://files.test/pasted.zip');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await settle(t);
+    expect(asked, ['/v1/jobs http://files.test/pasted.zip']);
+
     // A known torrent: the server answers with the download it has, whatever the link looks like.
     await add(t, 'magnet:?xt=urn:btih:0000000000000000000000000000000000000000');
     expect(find.text('Already in your downloads.'), findsOneWidget);
@@ -240,12 +259,12 @@ void main() {
     expect(find.byType(DownloadRow), findsNWidgets(4));
     expect(find.text('2 finished downloads cleared. Their files stay.'), findsOneWidget);
     await t.tap(find.text('Undo'));
-    await settle(t, seconds: 7);
+    await settle(t, seconds: 8);
     expect(find.byType(DownloadRow), findsNWidgets(6));
     expect(asked, isEmpty);
 
     await t.tap(find.text('Clear finished'));
-    await settle(t, seconds: 7);
+    await settle(t, seconds: 8);
     await settle(t);
     expect(asked, ['DELETE /v1/jobs/done1?deleteFiles=false', 'DELETE /v1/jobs/done2?deleteFiles=false']);
     expect(find.text('shares.zip'), findsOneWidget, reason: 'still shared with others');
@@ -324,6 +343,17 @@ void main() {
     expect(asked, ['PUT /v1/jobs/trip/files/0/priority {"priority":"skip"}']);
     expect(find.text('1 of 3 files'), findsOneWidget);
     await t.tap(find.text('film 2.mkv')); // the last one can't be left out as well
+    await settle(t);
+    expect(asked, hasLength(1));
+    // A server that doesn't say priorities would never finish it: nothing to choose there.
+    for (final f in files) {
+      f.remove('priority');
+    }
+    place.go(['downloads']);
+    await settle(t);
+    place.go(['downloads', 'trip']);
+    await settle(t);
+    await t.tap(find.text('film 10.mkv'));
     await settle(t);
     expect(asked, hasLength(1));
     await t.tap(find.byTooltip('Close'));

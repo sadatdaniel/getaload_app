@@ -361,14 +361,16 @@ class Downloads extends ChangeNotifier {
   Future<void> pauseAll() => _act([for (final d in pausable) () => api.call('POST', '/v1/jobs/${d.id}/pause')]);
   Future<void> resumeAll() => _act([for (final d in paused) () => api.call('POST', '/v1/jobs/${d.id}/resume')]);
 
+  /// How long the message with Undo stays.
   static const undoFor = Duration(seconds: 6);
 
   /// Takes the finished ones out of the list; the files stay. They are only gone on the server when nobody undid it, so
   /// closing the app in between keeps them. Torrents that are still shared stay.
-  int clearFinished(void Function(Object error) onError, {Duration undo = undoFor}) {
+  int clearFinished(void Function(Object error) onError) {
     _commitClear(onError); // of the time before
     _clearing = {...?list?.where((d) => d.finished).map((d) => d.id)};
-    _clear = Timer(undo, () => _commitClear(onError));
+    // A little longer than the message: Undo works as long as it can be seen.
+    _clear = Timer(undoFor + const Duration(seconds: 1), () => _commitClear(onError));
     _changed();
     return _clearing.length;
   }

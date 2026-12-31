@@ -10,11 +10,13 @@ class TorrentFile {
   final String path;
   final num size, got; // got: -1 when unknown
   bool wanted;
+  final bool canSkip; // servers before 0.6 don't say a priority, and never finish a torrent with a file left out
   TorrentFile(this.index, Map<String, dynamic> j)
     : path = j['path'],
       size = j['length'] ?? 0,
       got = j['completed'] ?? -1,
-      wanted = j['priority'] != 'skip';
+      wanted = j['priority'] != 'skip',
+      canSkip = j['priority'] != null;
 
   bool get complete => got >= size;
 

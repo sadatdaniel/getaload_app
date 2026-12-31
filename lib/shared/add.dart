@@ -76,6 +76,7 @@ class AddBox extends StatefulWidget {
 
 class AddBoxState extends State<AddBox> with Says {
   late final _link = TextEditingController(text: widget.links);
+  final _focus = FocusNode();
   bool _busy = false;
   String _problem = ''; // under the field, about the links still in it
   bool _twice = false; // the links in the field are already in the downloads: offer to download them again
@@ -92,6 +93,7 @@ class AddBoxState extends State<AddBox> with Says {
 
   @override
   void dispose() {
+    _focus.dispose();
     _link.dispose();
     super.dispose();
   }
@@ -116,6 +118,7 @@ class AddBoxState extends State<AddBox> with Says {
     final links = splitLinks(text).where(isDownloadLink).toList();
     if (links.isEmpty) return tell('The clipboard has no link.');
     _link.text = links.join('\n');
+    if (!widget.sheet) _focus.requestFocus(); // pasted anywhere on the page: Enter adds it
     _clearProblem();
   }
 
@@ -200,6 +203,7 @@ class AddBoxState extends State<AddBox> with Says {
       const tall = Size(0, 48);
       final field = TextField(
         controller: _link,
+        focusNode: _focus,
         autofocus: widget.sheet && widget.links.isEmpty,
         minLines: 1,
         maxLines: 4,

@@ -127,7 +127,7 @@ class _DownloadDetailsState extends State<DownloadDetails> with Says {
     final cs = Theme.of(context).colorScheme, muted = TextStyle(fontSize: 13, color: cs.onSurfaceVariant);
     final tools = DownloadTools(context, widget.downloads, widget.place);
     final torrent = d.kind == 'torrent', files = _files;
-    final choosable = !d.over && files != null && files.length > 1;
+    final choosable = !d.over && files != null && files.length > 1 && files.every((f) => f.canSkip);
     final details = d.problem?.details ?? '';
     final top = <Widget>[
       Row(
