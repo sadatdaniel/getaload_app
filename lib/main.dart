@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 
+import 'android/notices.dart';
 import 'android/shell.dart';
 import 'core/api.dart';
 import 'core/device.dart' show browserBack;
@@ -22,6 +23,7 @@ import 'shared/window.dart';
 import 'state/downloads.dart';
 import 'state/files.dart';
 import 'state/media.dart';
+import 'state/phone.dart';
 import 'state/place.dart';
 import 'web/history.dart';
 import 'web/shell.dart';
@@ -36,6 +38,7 @@ void main() async {
   final servers = Servers();
   await servers.load();
   await listenForShared();
+  if (!kIsWeb) await Phone.instance.start(servers);
   runApp(App(servers: servers));
 }
 
@@ -74,7 +77,9 @@ class _AppState extends State<App> {
   // it was a mistake (some proxies answer 401 as well): loading the app again tries it once more.
   void _refused() {
     final s = widget.servers.list.where((s) => s.token == Api.refused.value).firstOrNull;
-    if (s != null) AppSettings.instance.forgetServer(s.url);
+    if (s == null) return;
+    AppSettings.instance.forgetServer(s.url);
+    Phone.instance.forget(s.url);
   }
 
   @override
@@ -126,6 +131,7 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
 
   _Pages(this.servers, VoidCallback back) : history = BrowserHistory(back) {
     _follow();
+    if (!kIsWeb) Phone.instance.onSaved = (x) => saved(place, x);
     place.addListener(notifyListeners);
     servers.addListener(_changed);
     Api.refused.addListener(_changed);
@@ -162,7 +168,9 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
     if (had?.url == s?.url && had?.token == s?.token) return;
     _drop();
     if (s == null) return;
-    final d = _downloads = Downloads(s)..start();
+    final d = _downloads = Downloads(s);
+    if (!kIsWeb) d.onReady = (x) => ready(place, x);
+    d.start();
     _files = Files(d, place)..start();
     _media = Media(d, place)..start();
   }

@@ -5,9 +5,10 @@ import 'package:flutter/services.dart';
 import '../core/api.dart';
 import '../core/device.dart';
 import '../state/files.dart' show parentOf;
+import '../state/phone.dart';
 import 'launch.dart';
 import 'media.dart';
-import 'phone.dart';
+
 import 'ui.dart';
 
 /// "Download" is what the server does; this is what puts a file on the device the person holds.
@@ -20,10 +21,11 @@ final saveIcon = isDesktop ? Icons.install_desktop : Icons.install_mobile;
 
 Future<void> saveFiles(BuildContext context, Api api, List<FileEntry> es) async {
   if (Api.canDownload) {
-    for (final e in es) {
-      PhoneDownloads.instance.start(api.server, e);
-    }
-    return say(context, 'Saving ${es.length == 1 ? es.first.name : '${es.length} files'} to this phone');
+    Phone.instance.save(api.server, es);
+    return say(
+      context,
+      'Saving ${es.length == 1 ? es.first.name : '${es.length} files'} to this phone. Downloads shows how far it is.',
+    );
   }
   try {
     // Web: the browser saves them through signed links. dl=1: saved, not shown (the server shows files in a sandbox,

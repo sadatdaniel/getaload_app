@@ -362,6 +362,24 @@ void main() {
     await close(t);
   });
 
+  testWidgets('what becomes ready is told once; what was ready before the app looked is not', (t) async {
+    jobs = [job('old', 'done'), job('film', 'downloading'), job('trip', 'downloading')];
+    await show(t);
+    final ready = <String>[];
+    downloads.onReady = (d) => ready.add(d.id);
+    downloads.load();
+    await settle(t);
+    expect(ready, isEmpty);
+    jobs = [job('old', 'done'), job('film', 'done'), job('trip', 'seeding'), job('new', 'done')];
+    downloads.load();
+    await settle(t);
+    jobs = [job('old', 'done'), job('film', 'done'), job('trip', 'done'), job('new', 'done')];
+    downloads.load();
+    await settle(t);
+    expect(ready, ['film', 'trip'], reason: 'a torrent is ready when it starts sharing, not again when that ends');
+    await close(t);
+  });
+
   test('a download says in words how it is doing', () {
     final now = DateTime(2026, 12, 31, 14, 30);
     int ago(int s) => now.subtract(Duration(seconds: s)).millisecondsSinceEpoch ~/ 1000;

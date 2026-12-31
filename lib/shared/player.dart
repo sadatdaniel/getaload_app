@@ -53,6 +53,8 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> with Says {
+  // The app can outlive its screen while files are saved (Android): a film must not play on without one.
+  late final AppLifecycleListener _life;
   final _keys = FocusNode(debugLabel: 'player keys');
   final _s = AppSettings.instance;
   late final _player = Player(
@@ -195,6 +197,7 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
   @override
   void initState() {
     super.initState();
+    _life = AppLifecycleListener(onDetach: _player.pause);
     _keys.addListener(_keepKeys);
     _subs.addListener(() => mounted ? setState(() {}) : null);
     _hwdec = _s.hwdec;
@@ -226,6 +229,7 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
 
   @override
   void dispose() {
+    _life.dispose();
     _keys.dispose();
     _saver?.cancel();
     _count?.cancel();

@@ -196,6 +196,12 @@ class AppSettings extends ChangeNotifier {
     await _set('recent', jsonEncode(l.take(30).toList()));
   }
 
+  // ---- files on their way to this phone (state/phone.dart) ----
+
+  List<Map<String, dynamic>> get saving =>
+      (jsonDecode(_p.getString('saving') ?? '[]') as List).cast<Map<String, dynamic>>();
+  set saving(List<Map<String, dynamic>> v) => _p.setString('saving', jsonEncode(v));
+
   // ---- last-known lists: shown at once on the next start, then refreshed from the server ----
 
   static const _maxLists = 40; // browser storage is small (about 5 MB): only the most recent lists are kept

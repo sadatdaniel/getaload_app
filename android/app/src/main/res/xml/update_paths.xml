@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Self-update: the downloaded APK, shared with Android's installer. -->
+<!-- What this app hands to others: the downloaded APK, for Android's installer, and files saved to the phone. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <external-files-path name="saved" path="Download/" />
 </paths>

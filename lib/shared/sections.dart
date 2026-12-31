@@ -134,7 +134,8 @@ class _SectionsState extends State<Sections> {
       ),
     ];
     final sections = [for (final (x, _) in all) x];
-    final shown = sections.indexWhere((x) => x.id == place.section).clamp(0, all.length); // unknown: the first
+    final at = place.section == 'phone' ? 'files' : place.section;
+    final shown = sections.indexWhere((x) => x.id == at).clamp(0, all.length); // unknown: the first
     return widget.builder(
       context,
       sections,

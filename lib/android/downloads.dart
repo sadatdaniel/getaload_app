@@ -1,13 +1,16 @@
-// Downloads as an Android screen: an Add button that opens a sheet, which links from other apps open too.
+// Downloads as an Android screen: an Add button that opens a sheet, which links from other apps open too. Tapped
+// notifications arrive here as well.
 import 'package:flutter/material.dart';
 
 import '../core/incoming.dart';
 import '../shared/add.dart';
+import '../shared/download_tools.dart';
 import '../shared/downloads.dart';
-import '../shared/phone.dart';
 import '../shared/ui.dart';
 import '../state/downloads.dart';
+import '../state/phone.dart';
 import '../state/place.dart';
+import 'phone_files.dart';
 
 class AndroidDownloads extends StatefulWidget {
   final Downloads downloads;
@@ -18,19 +21,43 @@ class AndroidDownloads extends StatefulWidget {
 }
 
 class _AndroidDownloadsState extends State<AndroidDownloads> {
-  bool _phone = false;
+  late final _tools = DownloadTools(context, widget.downloads, widget.place);
 
   @override
   void initState() {
     super.initState();
     shared.addListener(_shared);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _shared());
+    opened.addListener(_opened);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _shared();
+      _opened();
+    });
   }
 
   @override
   void dispose() {
     shared.removeListener(_shared);
+    opened.removeListener(_opened);
     super.dispose();
+  }
+
+  // A notification was tapped: what it is about opens, as a tap on it in its list would.
+  Future<void> _opened() async {
+    final what = opened.value;
+    if (what == null || !mounted) return;
+    opened.value = null;
+    Navigator.popUntil(context, (r) => r.isFirst);
+    if (what.startsWith('phone:')) {
+      widget.place.go(const ['phone']);
+      final f = Phone.instance.files.where((f) => 'phone:${f.uri.pathSegments.last}' == what).firstOrNull;
+      if (f != null) await openOnPhone(context, f);
+      return;
+    }
+    widget.place.go(const ['downloads']);
+    if (!what.startsWith('download:')) return;
+    await widget.downloads.load(); // the app may just have started, with the list of last time
+    final d = widget.downloads.find(what.substring(9));
+    if (d != null && mounted) _tools.open(d);
   }
 
   // Something another app handed over: links go into the sheet, a .torrent shows what is inside.
@@ -38,7 +65,6 @@ class _AndroidDownloadsState extends State<AndroidDownloads> {
     final s = shared.value;
     if (s == null || !mounted) return;
     shared.value = null;
-    setState(() => _phone = false);
     if (s.torrent case final t?) {
       addTorrents(context, widget.downloads, [t], ask: true);
     } else {
@@ -66,42 +92,18 @@ class _AndroidDownloadsState extends State<AndroidDownloads> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.transparent,
-    floatingActionButton: _phone
-        ? null
-        : FloatingActionButton.extended(
-            heroTag: null, // Media has one as well, and all sections stay alive
-            onPressed: _add,
-            icon: const Icon(Icons.add),
-            label: const Text('Add'),
-          ),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('On the server'), icon: Icon(Icons.dns_outlined)),
-              ButtonSegment(value: true, label: Text('On this phone'), icon: Icon(Icons.phone_android)),
-            ],
-            selected: {_phone},
-            onSelectionChanged: (v) => setState(() => _phone = v.first),
-          ),
-        ),
-        Expanded(
-          child: IndexedStack(
-            index: _phone ? 1 : 0,
-            children: [
-              DownloadList(
-                downloads: widget.downloads,
-                place: widget.place,
-                empty: 'Nothing here yet. Tap Add, or share a link to GetALoad from another app.',
-                bottom: 88,
-              ),
-              const PhoneView(),
-            ],
-          ),
-        ),
-      ],
+    floatingActionButton: FloatingActionButton.extended(
+      heroTag: null, // Media has one as well, and all sections stay alive
+      onPressed: _add,
+      icon: const Icon(Icons.add),
+      label: const Text('Add'),
+    ),
+    body: DownloadList(
+      downloads: widget.downloads,
+      place: widget.place,
+      empty: 'Nothing here yet. Tap Add, or share a link to GetALoad from another app.',
+      bottom: 88,
+      first: SavingGroup(_tools),
     ),
   );
 }

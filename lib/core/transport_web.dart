@@ -45,8 +45,14 @@ class Transport {
     yield* resp.stream.timeout(const Duration(seconds: 20)).transform(utf8.decoder).transform(const LineSplitter());
   }
 
-  Future<void> download(Uri u, Map<String, String> headers, String file, void Function(int, int) progress) =>
-      throw UnsupportedError('the browser downloads through a signed link instead');
+  Future<bool> download(
+    Uri u,
+    Map<String, String> headers,
+    String file,
+    String stamp, {
+    required void Function(String stamp) began,
+    required bool Function(int got, int total) progress,
+  }) => throw UnsupportedError('the browser saves through a signed link instead');
 
   static Future<String> probeFingerprint(String url) async => '';
 

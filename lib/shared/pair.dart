@@ -209,7 +209,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
                       const SizedBox(height: 8),
                       Text(
                         t == null
-                            ? 'Enter your server\'s address, e.g. https://203.0.113.5:8080. '
+                            ? 'Enter your server\'s address, e.g. https://203.0.113.5:5623. '
                                   '"sudo getaload connect" on the server shows it.'
                             : _users.isEmpty
                             ? 'This server has no users yet. Enter a token from "getaload setup".'
@@ -242,7 +242,7 @@ class _AddServerScreenState extends State<AddServerScreen> {
       keyboardType: TextInputType.url,
       autocorrect: false,
       onSubmitted: (_) => _busy ? null : _continue(),
-      decoration: const InputDecoration(labelText: 'Server address', hintText: 'https://203.0.113.5:8080'),
+      decoration: const InputDecoration(labelText: 'Server address', hintText: 'https://203.0.113.5:5623'),
     ),
     const SizedBox(height: 12),
     FilledButton(onPressed: _busy ? null : _continue, child: const Text('Continue')),

@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/servers.dart';
-import '../shared/files.dart';
+
 import '../shared/library.dart';
 import '../shared/person.dart';
 import '../shared/sections.dart';
@@ -13,6 +13,7 @@ import '../state/files.dart';
 import '../state/media.dart';
 import '../state/place.dart';
 import 'downloads.dart';
+import 'files.dart';
 import 'top_bars.dart';
 
 class AndroidShell extends StatelessWidget {
@@ -46,7 +47,7 @@ class AndroidShell extends StatelessWidget {
       place: place,
       downloads: downloads,
       downloadsPage: AndroidDownloads(downloads: downloads, place: place),
-      filesPage: FilesPage(files: files, place: place, bare: phone),
+      filesPage: AndroidFiles(files: files, place: place, bare: phone),
       mediaPage: MediaPage(media: media, place: place, bare: phone),
       builder: (context, sections, shown, pages) {
         return PopScope(

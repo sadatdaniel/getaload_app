@@ -49,7 +49,12 @@ android {
         }
     }
 
+    defaultConfig.manifestPlaceholders["label"] = "GetALoad"
     buildTypes {
+        debug { // a separate app, so that trying something never touches the released one on the same phone
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["label"] = "GetALoad dev"
+        }
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
@@ -67,5 +72,5 @@ flutter {
 }
 
 dependencies {
-    implementation("androidx.core:core:1.13.1") // FileProvider for the self-update
+    implementation("androidx.core:core:1.13.1") // FileProvider, notifications
 }

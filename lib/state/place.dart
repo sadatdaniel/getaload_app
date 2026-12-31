@@ -3,7 +3,8 @@
 import 'package:flutter/foundation.dart';
 
 class Place extends ChangeNotifier {
-  static const sections = {'downloads', 'files', 'media', 'discover', 'settings'};
+  /// "phone" is Android's second page of Files: what is on the phone itself.
+  static const sections = {'downloads', 'files', 'phone', 'media', 'discover', 'settings'};
 
   /// Stands between an archive and what is inside it: files / Backup / photos.zip / ! / 2026.
   static const inArchive = '!';

@@ -319,12 +319,18 @@ class Api {
     return Uint8List.fromList(b);
   }
 
-  /// Downloads a server file (or archive entry) to [file] on the phone. Not available on web.
-  Future<void> downloadTo(FileEntry e, String file, void Function(int, int) progress) {
+  /// Saves a server file (or archive entry) as [file] on the phone (see Transport.download). Not available on web.
+  Future<bool> downloadTo(
+    FileEntry e,
+    String file,
+    String stamp, {
+    required void Function(String stamp) began,
+    required bool Function(int got, int total) progress,
+  }) {
     final u = e.archive == null
         ? uri('/v1/raw/${_p(e.path)}')
         : uri('/v1/archive/raw/${_p(e.archive!)}?entry=${_q(e.path)}');
-    return _t.download(u, _auth, file, progress);
+    return _t.download(u, _auth, file, stamp, began: began, progress: progress);
   }
 
   /// Token-free link to a download's stream (works while it is still downloading).

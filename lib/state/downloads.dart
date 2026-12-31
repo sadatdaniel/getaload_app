@@ -148,6 +148,10 @@ class Downloads extends ChangeNotifier {
   DateTime? heardAt;
   bool lost = false; // the server can't be reached, for long enough to say so
 
+  /// Told about each one that has just become ready.
+  void Function(Download d)? onReady;
+  bool _answered = false; // the list is the server's, not last time's
+
   StreamSubscription? _sub;
   Timer? _retry, _quiet, _failing;
   Timer? _refresh; // catches what progress events miss: jobs added elsewhere, or failing before they ever run
@@ -241,9 +245,18 @@ class Downloads extends ChangeNotifier {
       if (_closed) return; // also after signing out: nothing may be saved any more
       _heard();
       AppSettings.instance.saveList(_key, j.take(200).toList());
+      final before = {
+        if (_answered)
+          for (final x in _jobs!) x['id']: Download(x).over,
+      };
+      _answered = true;
       _jobs = j;
       error = '';
       _changed();
+      for (final x in j) {
+        final d = Download(x);
+        if (before[d.id] == false && d.over) onReady?.call(d);
+      }
       loadSpace();
     } catch (e) {
       if (_closed) return;

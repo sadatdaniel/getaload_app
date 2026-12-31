@@ -70,28 +70,45 @@ class Transport {
     yield* resp.timeout(const Duration(seconds: 20)).transform(utf8.decoder).transform(const LineSplitter());
   }
 
-  /// Saves u to [file] (a .part file first), reporting (received, total). total is -1 when unknown.
-  Future<void> download(Uri u, Map<String, String> headers, String file, void Function(int, int) progress) async {
-    final resp = await _open('GET', u, headers, null);
-    if (resp.statusCode != 200) throw ApiError(resp.statusCode, 'HTTP ${resp.statusCode}');
+  /// Saves u to [file], by way of file.part. What is there from before is kept while the server still has the same file,
+  /// which [stamp] tells; [began] gets the stamp to use the next time. [progress] is given what has arrived and the
+  /// whole size (-1: unknown), and answers whether to go on. Returns whether the file is complete.
+  Future<bool> download(
+    Uri u,
+    Map<String, String> headers,
+    String file,
+    String stamp, {
+    required void Function(String stamp) began,
+    required bool Function(int got, int total) progress,
+  }) async {
     final part = File('$file.part');
-    final out = part.openWrite();
-    var got = 0;
-    try {
-      // addStream reads only as fast as the storage writes; add() would pile a fast download up in memory.
-      await out.addStream(
-        resp.map((chunk) {
-          progress(got += chunk.length, resp.contentLength);
-          return chunk;
-        }),
-      );
-      await out.close();
-      await part.rename(file);
-    } catch (_) {
-      await out.close();
-      if (await part.exists()) await part.delete();
-      rethrow;
+    final have = stamp.isNotEmpty && part.existsSync() ? part.lengthSync() : 0;
+    final resp = await _open('GET', u, {
+      ...headers,
+      'accept-encoding': 'identity', // sizes and positions must be those of the file
+      if (have > 0) ...{'range': 'bytes=$have-', 'if-range': stamp},
+    }, null);
+    if (resp.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
+      return download(u, headers, file, '', began: began, progress: progress); // from the start
     }
+    final more = resp.statusCode == HttpStatus.partialContent;
+    if (!more && resp.statusCode != 200) throw ApiError(resp.statusCode, 'HTTP ${resp.statusCode}');
+    began(resp.headers.value('last-modified') ?? '');
+    var got = more ? have : 0;
+    final total = resp.contentLength < 0 ? -1 : got + resp.contentLength;
+    final out = await part.open(mode: more ? FileMode.append : FileMode.write);
+    try {
+      if (!progress(got, total)) return false;
+      await for (final chunk in resp.timeout(const Duration(seconds: 30))) {
+        await out.writeFrom(chunk); // reads only as fast as the storage writes
+        if (!progress(got += chunk.length, total)) return false;
+      }
+    } finally {
+      await out.close();
+    }
+    if (got < total) throw const HttpException('connection closed');
+    await part.rename(file);
+    return true;
   }
 
   /// For a server typed in by hand: the fingerprint of its certificate if the system does not trust it

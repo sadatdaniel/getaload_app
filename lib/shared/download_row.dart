@@ -142,6 +142,7 @@ class DownloadIcon extends StatelessWidget {
       'torrent' => (Icons.hub, const Color(0xFF4F8FD6)),
       'video' => (Icons.smart_display, const Color(0xFFD0605E)),
       'copy' => (Icons.cloud_upload, const Color(0xFF43A6A0)),
+      'phone' => (Icons.install_mobile, const Color(0xFF43A6A0)),
       _ => (Icons.language, const Color(0xFF8E7CC3)),
     };
     return Container(

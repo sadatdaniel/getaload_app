@@ -39,9 +39,10 @@ class FilesBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([files, files.selection]),
+    listenable: Listenable.merge([files, files.selection, place]),
     builder: (context, _) {
       final cs = Theme.of(context).colorScheme, s = files.selection, tools = FileTools(context, files);
+      if (place.section == 'phone') return PlainBar(title: 'Files', servers: servers, place: place);
       if (s.picking) {
         final es = files.chosen;
         return AppBar(

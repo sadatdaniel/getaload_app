@@ -17,6 +17,7 @@ class DownloadList extends StatefulWidget {
   final Widget? top; // stays above the list
   final String empty; // how to add the first one
   final double bottom; // room below the last one, for a button that floats there
+  final Widget? first; // scrolls above the list: files on their way to the phone
   const DownloadList({
     super.key,
     required this.downloads,
@@ -24,6 +25,7 @@ class DownloadList extends StatefulWidget {
     this.top,
     required this.empty,
     this.bottom = 24,
+    this.first,
   });
   @override
   State<DownloadList> createState() => _DownloadListState();
@@ -120,8 +122,10 @@ class _DownloadListState extends State<DownloadList> with Says {
     final all = _all.list, f = _all.filter;
     if (all == null || all.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
         children: [
+          ?widget.first,
+          const SizedBox(height: 28),
           Center(
             child: all == null && _all.error.isEmpty
                 ? const CircularProgressIndicator()
@@ -142,6 +146,7 @@ class _DownloadListState extends State<DownloadList> with Says {
     final pausable = _all.pausable, paused = _all.paused;
     // Built one by one as they come on screen: there can be hundreds, and they are drawn again every second.
     final items = <Widget Function()>[
+      if (widget.first case final first?) () => first,
       if (chips) _chips,
       if (going.isNotEmpty)
         () => _title(

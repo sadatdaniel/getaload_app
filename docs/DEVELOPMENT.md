@@ -6,11 +6,11 @@
 
 | Folder | Holds | Must not know |
 |---|---|---|
-| `core/` | Server client (`api`, `transport*`; pinned on Android, fetch on web), saved servers, this device's choices (`settings`), what kind of device this is (`device`), links from other apps (`incoming`), sizes and times in words (`format`), errors in plain words (`problem`) | Screens |
-| `state/` | What the app knows, without widgets: where the person is (`place`), the downloads of who is signed in with live progress and everything that can be done with them (`downloads`), the open folder with its order, search and selection (`files`, `selection`), what can be played, folder by folder, and where to go on (`media`) | Screens |
+| `core/` | Server client (`api`, `transport*`; pinned on Android, fetch on web), saved servers, this device's choices (`settings`), what kind of device this is (`device`), links from other apps and tapped notifications (`incoming`), what only Android can do (`system`), sizes and times in words (`format`), errors in plain words (`problem`) | Screens |
+| `state/` | What the app knows, without widgets: where the person is (`place`), the downloads of who is signed in with live progress and everything that can be done with them (`downloads`), the open folder with its order, search and selection (`files`, `selection`), what can be played, folder by folder, and where to go on (`media`), files on this phone and on their way here (`phone`) | Screens |
 | `shared/` | Everything both products show: downloads (the list `downloads`, its `download_row`, `download_details`, `download_tools` and `torrent_files`; `add` for links and torrents), files (the page `files`, its `file_rows`, `file_tools` and `pick_folder`), media (`library`), what concerns the whole server (`strips`), file icons and cards (`icons`), names shortened in the middle (`middle_text`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), the sections and their bars (`sections`), who is signed in (`person`), menus, sheets, panels, messages and rows (`ui`), window sizes (`window`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
 | `web/` | The web client's frame: header with links; Downloads with a field that is always there (`downloads`) | `android/` |
-| `android/` | The app's frame: bar at the bottom or the side, the system's Back; Downloads with an Add button and its sheet (`downloads`); the phone's top bars with title, search and selection (`top_bars`) | `web/` |
+| `android/` | The app's frame: bar at the bottom or the side, the system's Back; Downloads with an Add button and its sheet (`downloads`); the phone's top bars with title, search and selection (`top_bars`); Files with "On this phone" (`files`, `phone_files`); notifications (`notices`) | `web/` |
 
 ## How a few things work
 
@@ -26,6 +26,14 @@
   (row, menu, details), a new state of the server into `Download.label` and `Download.group`.
 - **Files and Media** work the same way: `main.dart` keeps one `Files` and one `Media` beside `Downloads`. The pages are shared; on Android phones they are `bare`, because the app's top bar has the title, the search and the selection. A new action on files goes into `FileTools`.
 - **What was watched:** a position is `w_<hash>`, a finished file `d_<hash>` in the person's preferences on the server (`shared/watch.dart` writes them, `state/media.dart` reads them).
+- **Saving to the phone:** `state/phone.dart` fetches the files, three at a time, into `name.part`, and goes on from there with
+  `Range` and `If-Range` after a break, a pause, or when the app was ended. The native part (`android/…/kotlin`) only keeps
+  the app running and shows the notification: `Work.kt` is a user-initiated data transfer job on Android 14 and newer and a
+  `dataSync` foreground service on older ones; `Engine.kt` lets the Flutter engine outlive the screen while something is
+  being saved, and the next screen takes it over; `Bridge.kt` answers the calls of `core/system.dart`.
+- **Notifications:** "ready" and "on this phone" (`android/notices.dart`), while the app runs; there is no push. A tap comes back
+  through `opened` in `core/incoming.dart`. Android asks for the permission when the first file is saved.
+- **On a phone:** debug builds are a separate app, "GetALoad dev", and leave the released one alone.
 - **Pictures of the Android screens without a phone:** a widget test with the Roboto and MaterialIcons fonts of the Flutter SDK can render `AndroidShell` to a PNG.
 - **A row that can be clicked must not contain a progress bar for screen readers** (`ExcludeSemantics`): in the browser
   the whole row becomes a progress bar then, and clicks on it do nothing.
