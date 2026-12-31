@@ -1,26 +1,55 @@
 // The sections of the app, for both products: same places, same names, same order. The web and Android each put their
 // own frame around them.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/incoming.dart';
 import '../core/servers.dart';
+import '../state/downloads.dart';
 import '../state/place.dart';
 import 'discover.dart';
-import 'downloads.dart';
 import 'files.dart';
 import 'library.dart';
 import 'settings_screen.dart';
 
-typedef Section = ({String id, String label, IconData icon, IconData selected});
+/// [count] is a number shown beside the label.
+typedef Section = ({String id, String label, IconData icon, IconData selected, ValueListenable<int>? count});
+
+/// Draws [child] with the number of a section, or alone when it is 0.
+Widget withCount(Section s, Widget Function(int n) draw) =>
+    s.count == null ? draw(0) : ValueListenableBuilder(valueListenable: s.count!, builder: (_, n, _) => draw(n));
+
+Widget _icon(BuildContext context, Section s, IconData icon) {
+  final cs = Theme.of(context).colorScheme;
+  return withCount(
+    s,
+    (n) => Badge.count(
+      count: n,
+      isLabelVisible: n > 0,
+      backgroundColor: cs.primary, // progress, not an alarm
+      textColor: cs.onPrimary,
+      child: Icon(icon),
+    ),
+  );
+}
 
 /// Hands [builder] the sections there are, which one is shown, and their pages. The pages stay alive while hidden, so
 /// each keeps its scroll position.
 class Sections extends StatefulWidget {
   final Servers servers;
   final Place place;
+  final Downloads downloads;
+  final Widget downloadsPage; // the web and Android each have their own
   final Widget Function(BuildContext context, List<Section> sections, int shown, Widget pages) builder;
-  const Sections({super.key, required this.servers, required this.place, required this.builder});
+  const Sections({
+    super.key,
+    required this.servers,
+    required this.place,
+    required this.downloads,
+    required this.downloadsPage,
+    required this.builder,
+  });
   @override
   State<Sections> createState() => _SectionsState();
 }
@@ -76,24 +105,30 @@ class _SectionsState extends State<Sections> {
     final id = '${s.url}${s.token.hashCode}';
     final all = <(Section, Widget)>[
       (
-        (id: 'downloads', label: 'Downloads', icon: Icons.download_outlined, selected: Icons.download),
-        DownloadsView(key: ValueKey('jobs$id'), server: s, place: place),
+        (
+          id: 'downloads',
+          label: 'Downloads',
+          icon: Icons.download_outlined,
+          selected: Icons.download,
+          count: widget.downloads.active,
+        ),
+        KeyedSubtree(key: ObjectKey(widget.downloads), child: widget.downloadsPage),
       ),
       (
-        (id: 'files', label: 'Files', icon: Icons.folder_outlined, selected: Icons.folder),
+        (id: 'files', label: 'Files', icon: Icons.folder_outlined, selected: Icons.folder, count: null),
         FilesView(key: ValueKey('files$id'), server: s, place: place),
       ),
       (
-        (id: 'media', label: 'Media', icon: Icons.video_library_outlined, selected: Icons.video_library),
-        MediaView(key: ValueKey('media$id'), servers: servers, server: s),
+        (id: 'media', label: 'Media', icon: Icons.video_library_outlined, selected: Icons.video_library, count: null),
+        MediaView(key: ValueKey('media$id'), servers: servers, server: s, place: place),
       ),
       if (addonsEnabled.value) // only while add-ons are on
         (
-          (id: 'discover', label: 'Discover', icon: Icons.explore_outlined, selected: Icons.explore),
+          (id: 'discover', label: 'Discover', icon: Icons.explore_outlined, selected: Icons.explore, count: null),
           DiscoverView(key: ValueKey('disc$id'), server: s, place: place),
         ),
       (
-        (id: 'settings', label: 'Settings', icon: Icons.settings_outlined, selected: Icons.settings),
+        (id: 'settings', label: 'Settings', icon: Icons.settings_outlined, selected: Icons.settings, count: null),
         SettingsView(key: ValueKey('set$id${s.adminKey.hashCode}'), servers: servers, server: s, place: place),
       ),
     ];
@@ -103,12 +138,19 @@ class _SectionsState extends State<Sections> {
       context,
       sections,
       shown,
-      Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200), // readable width on big screens, like a website
-          child: IndexedStack(index: shown, children: [for (final (_, page) in all) page]),
-        ),
+      IndexedStack(
+        index: shown,
+        children: [
+          for (final (x, page) in all)
+            Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                // Readable width on big screens, like a website. Downloads has its details beside the list.
+                constraints: BoxConstraints(maxWidth: x.id == 'downloads' ? 1600 : 1200),
+                child: page,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -131,7 +173,11 @@ class BottomBar extends StatelessWidget {
           onDestinationSelected: (i) => place.go(place.to(sections[i].id)),
           destinations: [
             for (final x in sections)
-              NavigationDestination(icon: Icon(x.icon), selectedIcon: Icon(x.selected), label: x.label),
+              NavigationDestination(
+                icon: _icon(context, x, x.icon),
+                selectedIcon: _icon(context, x, x.selected),
+                label: x.label,
+              ),
           ],
         ),
       );
@@ -165,8 +211,8 @@ class SideBar extends StatelessWidget {
           destinations: [
             for (final x in sections)
               NavigationRailDestination(
-                icon: Icon(x.icon),
-                selectedIcon: Icon(x.selected),
+                icon: _icon(context, x, x.icon),
+                selectedIcon: _icon(context, x, x.selected),
                 label: Text(x.label),
                 padding: const EdgeInsets.symmetric(vertical: 2),
               ),

@@ -9,13 +9,15 @@ import 'package:flutter/services.dart';
 
 import '../core/device.dart';
 import '../core/problem.dart';
+import '../state/place.dart';
 import 'window.dart';
 
 /// One short message at the bottom of the screen. An error (anything but text) is put into plain words.
-void say(BuildContext context, Object what, {SnackBarAction? action}) {
+void say(BuildContext context, Object what, {SnackBarAction? action, Duration duration = const Duration(seconds: 4)}) {
   if (!context.mounted) return;
   final text = what is String ? what : explain(what).text;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), action: action, persist: false));
+  ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(text), action: action, duration: duration, persist: false));
 }
 
 /// [say] for a screen that may have been closed meanwhile.
@@ -444,6 +446,22 @@ class Panel extends StatelessWidget {
           child: OverflowBar(alignment: MainAxisAlignment.end, spacing: 8, overflowSpacing: 8, children: actions),
         ),
     ],
+  );
+}
+
+/// On an empty page: the way to put something there.
+class AddFirst extends StatelessWidget {
+  final Place place;
+  const AddFirst({super.key, required this.place});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: FilledButton.icon(
+      onPressed: () => place.go(const ['downloads']),
+      icon: const Icon(Icons.download, size: 18),
+      label: const Text('Add a download'),
+    ),
   );
 }
 

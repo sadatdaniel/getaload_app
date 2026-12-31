@@ -25,6 +25,17 @@ class Place extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The entry Files points at when it shows the folder it is in; Files takes it.
+  String? found;
+
+  /// Shows a file or folder, like "/Series/one.mkv", where it is.
+  void find(String path) {
+    final to = ['files', ...path.split('/').where((s) => s.isNotEmpty)]..removeLast();
+    found = path;
+    if (listEquals(to, _at)) return notifyListeners();
+    go(to);
+  }
+
   /// Where a tap on a section leads: to where the person was in it, or to its start when it is already shown.
   List<String> to(String section) => section == this.section ? [section] : _last[section] ?? [section];
 

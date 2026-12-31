@@ -10,6 +10,15 @@ String? timeLeft(num bytes, num perSecond) {
   return 'about ${m ~/ 60} h${m % 60 == 0 ? '' : ' ${m % 60} min'} left';
 }
 
+/// "today 14:10", "yesterday 9:05", "28 Dec", "3 Jan 2025"
+String when(DateTime t, [DateTime? now]) {
+  now ??= DateTime.now();
+  final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(t.year, t.month, t.day)).inDays;
+  if (days <= 1) return '${days == 1 ? 'yesterday' : 'today'} ${t.hour}:${'${t.minute}'.padLeft(2, '0')}';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${t.day} ${months[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
+}
+
 String fmtBytes(num n) {
   const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
   var i = 0;

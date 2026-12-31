@@ -71,6 +71,7 @@ class _FilesViewState extends State<FilesView> with Says {
   String _free = '';
 
   final _sel = Selection();
+  final _scroll = ScrollController();
   int _columns = 1;
   // Cut or copied in this app, pasted into any folder. Shared by the servers' views only through [_clipFrom].
   static List<FileEntry> _clip = [];
@@ -95,6 +96,7 @@ class _FilesViewState extends State<FilesView> with Says {
     Api.filesChanged.removeListener(_load);
     widget.place.removeListener(_moved);
     _sel.dispose();
+    _scroll.dispose();
     _api.close();
     super.dispose();
   }
@@ -120,6 +122,7 @@ class _FilesViewState extends State<FilesView> with Says {
       AppSettings.instance.saveList(_key(h), [for (final e in es.take(500)) e.toJson()]);
       if (_here != h) return; // the user moved on meanwhile
       setState(() => _entries = es);
+      _point();
       _loadStatus();
       _api.usage().then(
         (u) => mounted ? setState(() => _free = '${fmtBytes(u['free'] ?? 0)} free') : null,
@@ -135,13 +138,31 @@ class _FilesViewState extends State<FilesView> with Says {
     }
   }
 
+  // Selects what "Show in Files" is about and brings it into view.
+  void _point() {
+    final path = widget.place.found, es = _entries!;
+    if (path == null) return;
+    widget.place.found = null;
+    final i = es.indexWhere((e) => e.path == path);
+    if (i < 0) return tell("It isn't here any more. It was moved, renamed or deleted.");
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      // As far down the page as it is down the list: then it is on screen, whatever a row measures.
+      if (es.length > 1) _scroll.jumpTo(_scroll.position.maxScrollExtent * i / (es.length - 1));
+      _sel.choose(path);
+    });
+  }
+
   void _go(_Place p) => widget.place.go(p.address);
   void _up() => _stack.length > 1 ? _go(_stack[_stack.length - 2]) : null;
 
   // The place changed: by a tap here, or by Back, Forward or an address.
   void _moved() {
     final at = widget.place.inside('files');
-    if (listEquals(at, _here.address.sublist(1))) return;
+    if (listEquals(at, _here.address.sublist(1))) {
+      if (widget.place.found != null) _load();
+      return;
+    }
     _sel.clear();
     _stack = _Place.way(at);
     _entries = null;
@@ -625,7 +646,15 @@ class _FilesViewState extends State<FilesView> with Says {
               children: [
                 Icon(Icons.folder_open, size: 64, color: Theme.of(context).colorScheme.outlineVariant),
                 const SizedBox(height: 12),
-                Text(_error.isNotEmpty ? _error : 'This folder is empty', textAlign: TextAlign.center),
+                Text(
+                  _error.isNotEmpty
+                      ? _error
+                      : _stack.length == 1
+                      ? 'Your finished downloads appear here.'
+                      : 'This folder is empty',
+                  textAlign: TextAlign.center,
+                ),
+                if (_error.isEmpty && _stack.length == 1) AddFirst(place: widget.place),
               ],
             ),
           ),
@@ -636,6 +665,7 @@ class _FilesViewState extends State<FilesView> with Says {
         builder: (_, box) {
           _columns = ((box.maxWidth - 24) / 120).ceil(); // as the delegate below counts them
           return GridView.builder(
+            controller: _scroll,
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 116,
@@ -650,6 +680,7 @@ class _FilesViewState extends State<FilesView> with Says {
       );
     } else {
       body = ListView.builder(
+        controller: _scroll,
         padding: const EdgeInsets.only(bottom: 24),
         itemCount: es.length,
         itemBuilder: (_, i) => _tile(es[i], _listTile(es[i])),

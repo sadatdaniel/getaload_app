@@ -3,15 +3,19 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getaload/core/format.dart';
 import 'package:getaload/core/api.dart';
-import 'package:getaload/shared/jobs.dart';
 import 'package:getaload/core/settings.dart';
+import 'package:getaload/shared/download_details.dart';
+import 'package:getaload/shared/download_row.dart';
+import 'package:getaload/state/downloads.dart';
+import 'package:getaload/web/downloads.dart';
 import 'package:getaload/state/place.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Map<String, dynamic> job(String id, String state, {String error = ''}) => {
+Map<String, dynamic> job(String id, String state, {String error = '', Map<String, dynamic> more = const {}}) => {
   'id': id,
   'kind': 'web',
   'source': 'http://files.test/$id.zip',
@@ -22,12 +26,27 @@ Map<String, dynamic> job(String id, String state, {String error = ''}) => {
   'error': error,
   'done': 0,
   'total': -1,
+  ...more,
 };
 
 void main() {
   late HttpServer server;
   late List<String> asked; // what the page asked for, apart from reading
-  final jobs = [job('broken', 'failed', error: 'server answered 503'), job('next', 'queued'), job('film', 'metadata')];
+  late Downloads downloads;
+  late Place place;
+  late List<Map<String, dynamic>> jobs;
+  final running = [
+    {'id': 'film', 'done': 0, 'total': -1, 'rate': 0},
+  ];
+  final files = [
+    {'path': 'Trip/film 10.mkv', 'length': 1000, 'completed': 0, 'priority': 'normal'},
+    {'path': 'Trip/film 2.mkv', 'length': 3000, 'completed': 1500, 'priority': 'normal'},
+    {'path': 'Trip/notes.txt', 'length': 10, 'completed': 0, 'priority': 'skip'},
+  ];
+  setUp(
+    () =>
+        jobs = [job('broken', 'failed', error: 'server answered 503'), job('next', 'queued'), job('film', 'metadata')],
+  );
 
   Future<void> start() async {
     asked = [];
@@ -35,7 +54,23 @@ void main() {
     server.listen((r) async {
       final body = await utf8.decoder.bind(r).join();
       Object? out;
+      if (r.uri.path == '/v1/events') {
+        r.response.headers.contentType = ContentType('text', 'event-stream');
+        r.response.bufferOutput = false;
+        r.response.write('data: ${jsonEncode(running)}\n\n');
+        await r.response.flush();
+        return; // stays open
+      }
       if (r.method == 'GET' && r.uri.path == '/v1/jobs') out = jobs;
+      if (r.method == 'GET' && r.uri.path.endsWith('/files')) out = files;
+      if (r.method == 'PUT' || r.method == 'DELETE') {
+        asked.add('${r.method} ${r.uri} $body'.trim());
+        out = {};
+        if (r.method == 'DELETE') jobs.removeWhere((j) => r.uri.path.endsWith('/${j['id']}'));
+        if (r.uri.path.contains('/files/')) {
+          files[int.parse(r.uri.pathSegments[4])]['priority'] = jsonDecode(body)['priority'];
+        }
+      }
       if (r.method == 'POST' && r.uri.path == '/v1/probe') out = {'kind': 'web'};
       if (r.method == 'POST' && r.uri.path.startsWith('/v1/jobs')) {
         final source = body.isEmpty ? '' : jsonDecode(body)['source'];
@@ -62,21 +97,22 @@ void main() {
     }
   }
 
-  Future<void> show(WidgetTester t) async {
+  Future<void> show(WidgetTester t, {Size size = const Size(800, 1000)}) async {
     HttpOverrides.global = null; // real requests, to this computer only
     SharedPreferences.setMockInitialValues({});
     await t.runAsync(() async {
       await AppSettings.instance.load();
       await start();
     });
-    await t.binding.setSurfaceSize(const Size(800, 1000));
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    place = Place();
+    downloads = Downloads(Server(url: 'http://127.0.0.1:${server.port}', token: 't', name: 'Home', user: 'Maya'))
+      ..start();
     await t.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: JobsView(
-            server: Server(url: 'http://127.0.0.1:${server.port}', token: 't', name: 'Home', user: 'Maya'),
-            place: Place(),
-          ),
+          body: WebDownloads(downloads: downloads, place: place),
         ),
       ),
     );
@@ -85,8 +121,9 @@ void main() {
 
   Future<void> close(WidgetTester t) async {
     await t.pumpWidget(const SizedBox());
+    downloads.dispose();
     await t.runAsync(() => server.close(force: true));
-    await t.binding.setSurfaceSize(null);
+    t.view.reset();
     await t.pump(const Duration(seconds: 40)); // what the closed page had started runs out
   }
 
@@ -99,15 +136,18 @@ void main() {
 
   testWidgets('a failed download offers Retry, a waiting one says so and shows no moving bar', (t) async {
     await show(t);
+    for (var i = 0; i < 10 && !downloads.find('film')!.running; i++) {
+      await settle(t); // the first progress
+    }
     expect(find.text('Waiting for a free slot'), findsOneWidget);
     expect(find.text('Getting details'), findsOneWidget);
+
     expect(find.byType(LinearProgressIndicator), findsOneWidget); // only the one that is working
 
     await t.tap(find.byTooltip('Actions').first);
     await settle(t, seconds: 1);
     expect(find.text('Retry'), findsNWidgets(2)); // on the row and in its menu
-    expect(find.text('Pause'), findsNothing);
-    expect(find.textContaining('Standard'), findsNothing);
+    expect(find.text('Pause'), findsNWidgets(2)); // on the rows of the other two, not in its menu
     await t.tap(find.text('Retry').last);
     await settle(t, seconds: 1);
     expect(asked, ['/v1/jobs/broken/resume']);
@@ -178,6 +218,148 @@ void main() {
     await settle(t, seconds: 3);
     expect(find.textContaining(lost), findsNothing);
     await close(t);
+  });
+
+  testWidgets('filters show their part, and finished ones can be cleared, with Undo', (t) async {
+    jobs.addAll([
+      job('done1', 'done', more: {'path': 'a.zip', 'total': 5}),
+      job('done2', 'done', more: {'path': 'b.zip', 'total': 5}),
+      job('shares', 'seeding', more: {'kind': 'torrent', 'path': 'c', 'total': 5}),
+    ]);
+    await show(t);
+    expect(find.byType(DownloadRow), findsNWidgets(6));
+    await t.tap(find.text('Needs attention 1'));
+    await settle(t);
+    expect(find.byType(DownloadRow), findsOneWidget);
+    expect(find.text('broken.zip'), findsOneWidget);
+    await t.tap(find.text('All'));
+    await settle(t);
+
+    await t.tap(find.text('Clear finished'));
+    await settle(t, seconds: 1);
+    expect(find.byType(DownloadRow), findsNWidgets(4));
+    expect(find.text('2 finished downloads cleared. Their files stay.'), findsOneWidget);
+    await t.tap(find.text('Undo'));
+    await settle(t, seconds: 7);
+    expect(find.byType(DownloadRow), findsNWidgets(6));
+    expect(asked, isEmpty);
+
+    await t.tap(find.text('Clear finished'));
+    await settle(t, seconds: 7);
+    await settle(t);
+    expect(asked, ['DELETE /v1/jobs/done1?deleteFiles=false', 'DELETE /v1/jobs/done2?deleteFiles=false']);
+    expect(find.text('shares.zip'), findsOneWidget, reason: 'still shared with others');
+    await close(t);
+  });
+
+  testWidgets('a running download is a button for the browser and screen readers, not a progress bar', (t) async {
+    jobs.add(job('trip', 'downloading', more: {'done': 1500, 'total': 4000}));
+    final handle = t.ensureSemantics();
+    await show(t);
+    final row = t.getSemantics(find.text('trip.zip')).getSemanticsData();
+    expect(row.role, isNot(SemanticsRole.progressBar));
+    expect((row.flagsCollection.isButton, row.hasAction(SemanticsAction.tap)), (true, true));
+    expect(row.label, contains('37%'));
+    handle.dispose();
+    await close(t);
+  });
+
+  testWidgets('nothing is cut off in small windows, with large text, or in the details', (t) async {
+    const long = 'A rather long name of a lecture recording that nobody would type (part 3 of 12) [1080p].mp4';
+    jobs.addAll([
+      job('trip', 'downloading', more: {'kind': 'torrent', 'name': long, 'done': 1500, 'total': 4000}),
+      job('done', 'done', more: {'name': long, 'path': 'a/$long', 'total': 5}),
+      job(
+        'site',
+        'failed',
+        error: 'ERROR: [demo] Sign in to confirm you’re not a bot. Use --cookies',
+        more: {'name': long},
+      ),
+    ]);
+    await show(t);
+    for (final (size, text) in const [
+      (Size(320, 568), 1.0),
+      (Size(360, 640), 2.0),
+      (Size(568, 320), 1.5),
+      (Size(840, 700), 2.0),
+      (Size(1200, 700), 2.0),
+    ]) {
+      t.view.physicalSize = size;
+      t.platformDispatcher.textScaleFactorTestValue = text;
+      for (final id in ['trip', 'site', 'done']) {
+        place.go(['downloads', id]);
+        await settle(t);
+        if (size.width < 840) {
+          final page = MaterialPageRoute(
+            builder: (_) => DownloadPage(downloads: downloads, place: place, id: id),
+          );
+          Navigator.of(t.element(find.byType(WebDownloads))).push(page);
+          await settle(t, seconds: 1);
+          expect(find.byType(DownloadDetails), findsOneWidget);
+          Navigator.of(t.element(find.byType(DownloadDetails))).pop();
+          await settle(t, seconds: 1);
+        } else {
+          expect(find.byType(DownloadDetails), findsOneWidget);
+        }
+      }
+    }
+    t.platformDispatcher.clearTextScaleFactorTestValue();
+    await close(t);
+  });
+
+  testWidgets('wide windows show the details beside the list; files of a torrent can be left out', (t) async {
+    jobs.add(job('trip', 'downloading', more: {'kind': 'torrent', 'done': 1500, 'total': 4000}));
+    await show(t, size: const Size(1366, 900));
+    expect(find.text('Needs attention'), findsOneWidget, reason: 'filters in a column');
+    await t.tap(find.text('trip.zip'));
+    await settle(t, seconds: 1);
+    expect(place.at, ['downloads', 'trip']);
+    expect(find.byType(DownloadDetails), findsOneWidget);
+    expect(find.text('2 of 3 files'), findsOneWidget);
+    double y(String name) => t.getTopLeft(find.text(name)).dy;
+    expect(y('film 2.mkv'), lessThan(y('film 10.mkv')));
+
+    await t.tap(find.text('film 10.mkv')); // the first one in the server's list, the second one here
+    await settle(t);
+    expect(asked, ['PUT /v1/jobs/trip/files/0/priority {"priority":"skip"}']);
+    expect(find.text('1 of 3 files'), findsOneWidget);
+    await t.tap(find.text('film 2.mkv')); // the last one can't be left out as well
+    await settle(t);
+    expect(asked, hasLength(1));
+    await t.tap(find.byTooltip('Close'));
+    await settle(t);
+    expect((place.at.join('/'), find.byType(DownloadDetails).evaluate().length), ('downloads', 0));
+    await close(t);
+  });
+
+  test('a download says in words how it is doing', () {
+    final now = DateTime(2026, 12, 31, 14, 30);
+    int ago(int s) => now.subtract(Duration(seconds: s)).millisecondsSinceEpoch ~/ 1000;
+    Download d(String state, [Map<String, dynamic> more = const {}, Map<String, dynamic>? live]) =>
+        Download(job('x', state, more: more), live, (live?['rate'] ?? 0).toDouble());
+    expect(
+      d('downloading', {}, {'done': 1 << 20, 'total': 4 << 20, 'rate': 1 << 10}).status,
+      '25% · 1.0 MiB of 4.0 MiB · 1.0 KiB/s · about 51 min left',
+    );
+    expect(d('queued').status, 'Waiting for a free slot');
+    expect(d('downloading', {'want': 'paused', 'done': 1, 'total': 4}).status, '25% · 1 B of 4 B');
+    expect(d('paused', {'want': 'paused', 'done': 1, 'total': 4}).status, 'Paused · 25% · 1 B of 4 B');
+    final failed = {'error': 'server answered 503'};
+    expect(d('failed', failed).retries(now), isNull);
+    expect(d('failed', {...failed, 'retryAt': ago(-120)}).retries(now), 'Trying again in 2 min.');
+    expect(d('failed', {...failed, 'retryAt': ago(-30)}).retries(now), 'Trying again in less than a minute.');
+    expect(d('failed', {...failed, 'retryAt': ago(30)}).retries(now), 'Trying again now.');
+    expect(d('failed', {...failed, 'retryAt': ago(-86400)}).retries(now), 'Trying again in 10 min.');
+    expect(
+      [
+        for (final s in ['done', 'seeding', 'failed', 'queued', 'paused', 'downloading'])
+          d(s, {'want': s == 'paused' ? s : ''}).group,
+      ],
+      [Filter.finished, Filter.finished, Filter.attention, Filter.waiting, Filter.waiting, Filter.active],
+    );
+    expect(when(DateTime(2026, 12, 31, 9, 5), now), 'today 9:05');
+    expect(when(DateTime(2026, 12, 30, 23, 59), now), 'yesterday 23:59');
+    expect((when(DateTime(2026, 11, 2), now), when(DateTime(2025, 1, 3), now)), ('2 Nov', '3 Jan 2025'));
   });
 
   test('the time left reads like a person would say it', () {

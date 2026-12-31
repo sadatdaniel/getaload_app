@@ -6,17 +6,22 @@ import '../shared/person.dart';
 import '../shared/place_link.dart';
 import '../shared/sections.dart';
 import '../shared/window.dart';
+import '../state/downloads.dart';
 import '../state/place.dart';
+import 'downloads.dart';
 
 class WebShell extends StatelessWidget {
   final Servers servers;
   final Place place;
-  const WebShell({super.key, required this.servers, required this.place});
+  final Downloads downloads;
+  const WebShell({super.key, required this.servers, required this.place, required this.downloads});
 
   @override
   Widget build(BuildContext context) => Sections(
     servers: servers,
     place: place,
+    downloads: downloads,
+    downloadsPage: WebDownloads(downloads: downloads, place: place),
     builder: (context, sections, shown, pages) {
       final size = WindowSize.of(context), cs = Theme.of(context).colorScheme;
       if (size.low) {
@@ -56,7 +61,8 @@ class WebShell extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final (i, x) in sections.indexed) _NavLink(x.label, i == shown, place, place.to(x.id)),
+                        for (final (i, x) in sections.indexed)
+                          withCount(x, (n) => _NavLink(x.label, i == shown, place, place.to(x.id), count: n)),
                       ],
                     ),
                   ),
@@ -82,7 +88,8 @@ class _NavLink extends StatelessWidget {
   final bool active;
   final Place place;
   final List<String> to;
-  const _NavLink(this.label, this.active, this.place, this.to);
+  final int count;
+  const _NavLink(this.label, this.active, this.place, this.to, {this.count = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -100,13 +107,21 @@ class _NavLink extends StatelessWidget {
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: active ? cs.primary : Colors.transparent, width: 2)),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              color: active ? cs.onSurface : cs.onSurfaceVariant,
-            ),
+          child: Row(
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+              if (count > 0) ...[
+                const SizedBox(width: 6),
+                Badge.count(count: count, backgroundColor: cs.primary, textColor: cs.onPrimary),
+              ],
+            ],
           ),
         ),
       ),

@@ -27,7 +27,7 @@ stored encrypted on that server, for you alone.
 ## Features
 
 - **Downloads**: web files, video pages (YouTube and many more sites) with quality, format and subtitles, magnet
-  links and .torrent files. Live progress, pause, resume, play while downloading.
+  links and .torrent files, whole or only the files you tick. Live progress, pause, resume, play while downloading.
 - **Media**: everything playable on your server in one list, with Continue watching that follows you across devices.
 - **Player**: two subtitles at once with their own style and timing, audio and subtitle tracks, speed, stats,
   previous and next in the folder, swipe down to close, landscape for landscape videos.

@@ -176,7 +176,12 @@ class Api {
 
   Api(this.server) : _t = Transport(server);
 
-  void close() => _t.close();
+  bool _closed = false;
+
+  void close() {
+    _closed = true;
+    _t.close();
+  }
 
   Map<String, String> get _auth => {'Authorization': 'Bearer ${server.token}'};
 
@@ -214,14 +219,18 @@ class Api {
   /// Live progress of running jobs: one list per second (server-sent events). Ends when the connection drops.
   Stream<List<Map<String, dynamic>>> progress() async* {
     final data = StringBuffer();
-    await for (final line in _t.lines(uri('/v1/events'), _auth)) {
-      if (line.startsWith('data:')) {
-        data.write(line.substring(5).trim());
-      } else if (line.isEmpty && data.isNotEmpty) {
-        final v = jsonDecode(data.toString());
-        data.clear();
-        if (v is List) yield v.cast<Map<String, dynamic>>();
+    try {
+      await for (final line in _t.lines(uri('/v1/events'), _auth)) {
+        if (line.startsWith('data:')) {
+          data.write(line.substring(5).trim());
+        } else if (line.isEmpty && data.isNotEmpty) {
+          final v = jsonDecode(data.toString());
+          data.clear();
+          if (v is List) yield v.cast<Map<String, dynamic>>();
+        }
       }
+    } catch (_) {
+      if (!_closed) rethrow; // closing it ourselves breaks the connection off
     }
   }
 

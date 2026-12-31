@@ -9,6 +9,7 @@ import 'package:getaload/core/api.dart';
 import 'package:getaload/main.dart';
 import 'package:getaload/core/servers.dart';
 import 'package:getaload/core/settings.dart';
+import 'package:getaload/state/downloads.dart';
 import 'package:getaload/state/place.dart';
 import 'package:getaload/web/shell.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -192,9 +193,11 @@ void main() {
     window(tester, const Size(1280, 800));
     final handle = tester.ensureSemantics();
     final place = Place()..go(['files', 'Series', 'Season 1']);
+    final downloads = Downloads(servers.current!);
+    addTearDown(downloads.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: WebShell(servers: servers, place: place),
+        home: WebShell(servers: servers, place: place, downloads: downloads),
       ),
     );
     await tester.pump();

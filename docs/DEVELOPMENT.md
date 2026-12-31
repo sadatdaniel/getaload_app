@@ -7,10 +7,10 @@
 | Folder | Holds | Must not know |
 |---|---|---|
 | `core/` | Server client (`api`, `transport*`; pinned on Android, fetch on web), saved servers, this device's choices (`settings`), what kind of device this is (`device`), links from other apps (`incoming`), sizes and times in words (`format`), errors in plain words (`problem`) | Screens |
-| `state/` | What the app knows, without widgets: where the person is (`place`) | Screens |
-| `shared/` | Everything both products show: downloads (`jobs`, `add`), `files`, media (`library`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), the sections and their bars (`sections`), who is signed in (`person`), menus, sheets, panels, messages and rows (`ui`), window sizes (`window`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
-| `web/` | The web client's frame: header with links | `android/` |
-| `android/` | The app's frame: bar at the bottom or the side, the system's Back | `web/` |
+| `state/` | What the app knows, without widgets: where the person is (`place`), the downloads of who is signed in with live progress and everything that can be done with them (`downloads`) | Screens |
+| `shared/` | Everything both products show: downloads (the list `downloads`, its `download_row`, `download_details`, `download_tools` and `torrent_files`; `add` for links and torrents), `files`, media (`library`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), the sections and their bars (`sections`), who is signed in (`person`), menus, sheets, panels, messages and rows (`ui`), window sizes (`window`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
+| `web/` | The web client's frame: header with links; Downloads with a field that is always there (`downloads`) | `android/` |
+| `android/` | The app's frame: bar at the bottom or the side, the system's Back; Downloads with an Add button and its sheet (`downloads`) | `web/` |
 
 ## How a few things work
 
@@ -21,6 +21,11 @@
 - **Four shared pieces for everything that pops up:** `say`/`tell` (a message; pass the error itself, not its text),
   `showContextMenu` (a sheet for fingers, a compact menu for a mouse), `showPanel` with a `Panel` (choices: a sheet in
   small windows), `confirm`. New known errors go into the table in `core/problem.dart`, with a test.
+- **Downloads:** `main.dart` keeps one `Downloads` for who is signed in; the page, the details, the number in the
+  navigation and the browser's tab title listen to it. A new action goes into `Downloads` (state) and `DownloadTools`
+  (row, menu, details), a new state of the server into `Download.label` and `Download.group`.
+- **A row that can be clicked must not contain a progress bar for screen readers** (`ExcludeSemantics`): in the browser
+  the whole row becomes a progress bar then, and clicks on it do nothing.
 - **Window sizes:** `WindowSize.of(context)`, never a number of pixels in a screen.
 
 - **Server control:** a person's sign-in token reaches only their own data. Server-wide changes use the device's

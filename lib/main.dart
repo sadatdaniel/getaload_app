@@ -12,12 +12,14 @@ import 'core/incoming.dart';
 import 'core/servers.dart';
 import 'core/settings.dart';
 import 'shared/discover.dart';
+import 'shared/download_details.dart';
 import 'shared/pair.dart';
 import 'shared/settings_screen.dart';
 import 'shared/theme.dart';
 import 'shared/ui.dart';
 import 'shared/updates.dart';
 import 'shared/window.dart';
+import 'state/downloads.dart';
 import 'state/place.dart';
 import 'web/history.dart';
 import 'web/shell.dart';
@@ -116,8 +118,10 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
   late final _open = OpenAbove(history.opened);
   late String _who = _signedInTo;
   LocalKey? _above;
+  Downloads? _downloads; // of who is signed in
 
   _Pages(this.servers, VoidCallback back) : history = BrowserHistory(back) {
+    _follow();
     place.addListener(notifyListeners);
     servers.addListener(_changed);
     Api.refused.addListener(_changed);
@@ -127,6 +131,7 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
   void dispose() {
     servers.removeListener(_changed);
     Api.refused.removeListener(_changed);
+    _downloads?.dispose();
     place.dispose();
     super.dispose();
   }
@@ -144,7 +149,15 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
     final now = _signedInTo;
     if (_who.isNotEmpty && now != _who) place.forget();
     _who = now;
+    _follow();
     notifyListeners();
+  }
+
+  void _follow() {
+    final s = _signedInTo.isEmpty ? null : servers.current, had = _downloads?.server;
+    if (had?.url == s?.url && had?.token == s?.token) return;
+    _downloads?.dispose();
+    _downloads = s == null ? null : (Downloads(s)..start());
   }
 
   @override
@@ -178,11 +191,16 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
               server: s!,
               topic: topic,
             ),
+            ['downloads', final id, ...] when !WindowSize.of(context).expanded => DownloadPage(
+              downloads: _downloads!,
+              place: place,
+              id: id,
+            ),
             ['discover', final type, final id, ...] => TitleScreen(server: s!, type: type, id: id),
             _ => null,
           };
     _above = above == null ? null : ValueKey(place.at.join('/'));
-    return Navigator(
+    final pages = Navigator(
       key: navigatorKey,
       observers: [_open],
       onDidRemovePage: (page) => page.key == _above ? place.back() : null, // left with Back or its arrow
@@ -202,11 +220,21 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
             key: ValueKey('home ${s!.url}'),
             child: UpdateGate(
               server: s,
-              child: kIsWeb ? WebShell(servers: servers, place: place) : AndroidShell(servers: servers, place: place),
+              child: kIsWeb
+                  ? WebShell(servers: servers, place: place, downloads: _downloads!)
+                  : AndroidShell(servers: servers, place: place, downloads: _downloads!),
             ),
           ),
         if (above != null) MaterialPage(key: _above, child: above),
       ],
+    );
+    if (!kIsWeb) return pages;
+    // The browser's tab says how far the downloads are.
+    return ListenableBuilder(
+      listenable: Listenable.merge([_downloads]),
+      builder: (context, child) =>
+          Title(title: _downloads?.title ?? 'GetALoad', color: Theme.of(context).colorScheme.primary, child: child!),
+      child: pages,
     );
   }
 }

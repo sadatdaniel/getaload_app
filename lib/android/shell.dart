@@ -6,17 +6,22 @@ import '../core/servers.dart';
 import '../shared/person.dart';
 import '../shared/sections.dart';
 import '../shared/window.dart';
+import '../state/downloads.dart';
 import '../state/place.dart';
+import 'downloads.dart';
 
 class AndroidShell extends StatelessWidget {
   final Servers servers;
   final Place place;
-  const AndroidShell({super.key, required this.servers, required this.place});
+  final Downloads downloads;
+  const AndroidShell({super.key, required this.servers, required this.place, required this.downloads});
 
   @override
   Widget build(BuildContext context) => Sections(
     servers: servers,
     place: place,
+    downloads: downloads,
+    downloadsPage: AndroidDownloads(downloads: downloads, place: place),
     builder: (context, sections, shown, pages) {
       final size = WindowSize.of(context);
       return PopScope(

@@ -10,6 +10,7 @@ import 'launch.dart';
 import 'select.dart';
 import '../core/servers.dart';
 import '../core/settings.dart';
+import '../state/place.dart';
 import 'subtitles.dart';
 import 'ui.dart';
 import 'watch.dart';
@@ -17,7 +18,8 @@ import 'watch.dart';
 class MediaView extends StatefulWidget {
   final Servers servers;
   final Server server;
-  const MediaView({super.key, required this.servers, required this.server});
+  final Place place;
+  const MediaView({super.key, required this.servers, required this.server, required this.place});
   @override
   State<MediaView> createState() => _MediaViewState();
 }
@@ -187,17 +189,18 @@ class _MediaViewState extends State<MediaView> with Says {
                 ),
               ),
             ],
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: TextField(
-                decoration: const InputDecoration(
-                  hintText: 'Search media',
-                  prefixIcon: Icon(Icons.search),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(28))),
+            if (_items?.isNotEmpty ?? false) // nothing to search otherwise
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search media',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(28))),
+                  ),
+                  onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
                 ),
-                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
               ),
-            ),
             if (_items == null && _error.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(32),
@@ -205,9 +208,17 @@ class _MediaViewState extends State<MediaView> with Says {
               ),
             if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(_error)),
             if (_items != null && items.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: Text('No videos or music on this server yet.')),
+              Padding(
+                padding: const EdgeInsets.all(48),
+                child: Column(
+                  children: [
+                    Text(
+                      _items!.isEmpty ? 'Videos and music you download appear here.' : 'Nothing found.',
+                      textAlign: TextAlign.center,
+                    ),
+                    if (_items!.isEmpty) AddFirst(place: widget.place),
+                  ],
+                ),
               ),
             for (final e in items)
               SelectTile(
@@ -253,6 +264,7 @@ class _MediaViewState extends State<MediaView> with Says {
           right: 16,
           bottom: 16,
           child: FloatingActionButton.extended(
+            heroTag: null, // Downloads has one as well, and all sections stay alive
             onPressed: () => _resume(last),
             icon: const Icon(Icons.play_arrow),
             label: ConstrainedBox(
