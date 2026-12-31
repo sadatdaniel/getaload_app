@@ -95,6 +95,7 @@ class Phone extends ChangeNotifier {
   Servers? _servers;
   DateTime _told = DateTime(0), _shown = DateTime(0);
   bool _working = false;
+  Timer? _held; // Android waits for the network and says when it is back; after this long it is tried anyway
 
   /// The app's own folder (Android: `Android/data/<app>/files/Download`, visible over USB).
   static Future<Directory> dir() async {
@@ -108,9 +109,11 @@ class Phone extends ChangeNotifier {
     _servers = servers..addListener(_signedOut);
     onWork = _fromAndroid;
     for (final j in AppSettings.instance.saving) {
-      final s = Saving.fromJson(j), part = File('${s.target}.part');
-      if (part.existsSync()) s.done = part.lengthSync();
-      list.add(s);
+      try {
+        final s = Saving.fromJson(j), part = File('${s.target}.part');
+        if (part.existsSync()) s.done = part.lengthSync();
+        list.add(s);
+      } catch (_) {} // one that can't be read doesn't keep the others from going on
     }
     _signedOut();
     await refresh();
@@ -154,6 +157,7 @@ class Phone extends ChangeNotifier {
 
   /// Goes on, or tries a failed one again.
   void resume(Saving s) {
+    _go();
     s
       ..state = Saves.waiting
       ..error = ''
@@ -195,12 +199,26 @@ class Phone extends ChangeNotifier {
     if (what == 'pause' && list.any((s) => s.state == Saves.running || s.state == Saves.waiting)) {
       notify('saving', 'Saving is paused', 'Tap to open GetALoad and go on.', open: 'downloads');
     }
+    if (what == 'go') _go();
+    if (what == 'wait') _held = Timer(const Duration(minutes: 5), _go);
     for (final s in [...list]) {
       if (what == 'pause' && s.state != Saves.failed) pause(s);
-      if (what == 'go' && s._again != null) {
-        s._again!.cancel();
-        s._again = null;
+      if (what == 'wait' && s.state == Saves.running) {
+        s
+          ..state = Saves.waiting
+          ..error = 'Waiting for the network.';
+        _open[s]?.close();
       }
+    }
+    _next();
+  }
+
+  void _go() {
+    _held?.cancel();
+    _held = null;
+    for (final s in list) {
+      s._again?.cancel();
+      s._again = null;
     }
     _next();
   }
@@ -211,7 +229,7 @@ class Phone extends ChangeNotifier {
 
   void _next() {
     for (final s in [...list]) {
-      if (_open.length >= together) break;
+      if (_held != null || _open.length >= together) break;
       if (s.state == Saves.waiting && s._again == null && !_open.containsKey(s)) unawaited(_run(s));
     }
     _changed(true);
@@ -221,7 +239,9 @@ class Phone extends ChangeNotifier {
     final from = _servers?.list.where((x) => x.url == s.server).firstOrNull;
     if (from == null) return;
     final api = _open[s] = Api(from);
-    s.state = Saves.running;
+    s
+      ..state = Saves.running
+      ..error = '';
     bool going() => s.state == Saves.running && list.contains(s);
     var mark = DateTime.now(), before = -1;
     try {
@@ -321,7 +341,7 @@ class Phone extends ChangeNotifier {
       going.length == 1 ? going.single.file.name : 'Saving ${going.length} files',
       [
         if (total > 0) '${(done * 100 / total).floor()}%',
-        if (rate == 0 && going.any((s) => s._again != null)) 'waiting for the connection',
+        if (_held != null || rate == 0 && going.any((s) => s._again != null)) 'waiting for the network',
         ?timeLeft(total - done, rate),
       ].join(' · '),
       total > 0 ? (done * 100 / total).floor().clamp(0, 100) : -1,

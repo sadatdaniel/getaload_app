@@ -46,15 +46,17 @@ class MainActivity : FlutterActivity() {
         shared(intent)?.let { Engine.tell("shared", it) }
     }
 
-    // While files are being saved the engine outlives this screen, and the next one takes it over (see Work).
-    override fun provideFlutterEngine(context: Context): FlutterEngine? = Engine.get()
+    // While files are being saved the engine outlives this screen, and the next one takes it over (see Work). There is
+    // only ever one screen (singleTask): two would each run the app, and both would write the same files.
+    private var left: FlutterEngine? = null
+    override fun provideFlutterEngine(context: Context) = left
     override fun shouldDestroyEngineWithHost() = !Work.active
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (here == null) left = Engine.get() // never one that another screen still uses
         here = this
-        val running = Engine.get() != null
         super.onCreate(savedInstanceState)
-        if (running) takeShared()?.let { Engine.tell("shared", it) } // the app is past the point where it asks
+        if (left != null) takeShared()?.let { Engine.tell("shared", it) } // the app is past the point where it asks
     }
 
     override fun onDestroy() {

@@ -49,6 +49,8 @@ class _AndroidDownloadsState extends State<AndroidDownloads> {
     Navigator.popUntil(context, (r) => r.isFirst);
     if (what.startsWith('phone:')) {
       widget.place.go(const ['phone']);
+      await Phone.instance.refresh(); // the app may just have started
+      if (!mounted) return;
       final f = Phone.instance.files.where((f) => 'phone:${f.uri.pathSegments.last}' == what).firstOrNull;
       if (f != null) await openOnPhone(context, f);
       return;

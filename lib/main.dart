@@ -38,8 +38,8 @@ void main() async {
   final servers = Servers();
   await servers.load();
   await listenForShared();
-  if (!kIsWeb) await Phone.instance.start(servers);
   runApp(App(servers: servers));
+  if (!kIsWeb) Phone.instance.start(servers).ignore(); // whatever is wrong with the phone's storage: the app opens
 }
 
 class App extends StatefulWidget {

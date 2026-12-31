@@ -141,9 +141,10 @@ class SaveJob : JobService() {
 
     override fun onStopJob(p: JobParameters): Boolean {
         Work.host = null
+        // Else the network is gone, for example: Android starts it again when that is back.
         val person = p.stopReason == JobParameters.STOP_REASON_USER || p.stopReason == JobParameters.STOP_REASON_CANCELLED_BY_APP
-        if (person) Engine.tell("work", "pause")
-        return !person // the network is gone, for example: again when it is back
+        Engine.tell("work", if (person) "pause" else "wait")
+        return !person
     }
 }
 

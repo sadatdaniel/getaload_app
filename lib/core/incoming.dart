@@ -14,7 +14,8 @@ final shared = ValueNotifier<Shared?>(null);
 /// What a tapped notification is about: `download:id`, `phone:file name` or `downloads`.
 final opened = ValueNotifier<String?>(null);
 
-/// Android about the work in the background: "pause" (the person, or Android ends it) or "go" (it runs again).
+/// Android about the work in the background: "pause" (the person ends it), "wait" (the network is gone) or "go" (it runs
+/// again).
 void Function(String what)? onWork;
 
 const _channel = MethodChannel('getaload/system');

@@ -175,6 +175,24 @@ void main() {
     expect(here('film.mkv').readAsBytesSync(), film, reason: 'nothing of the old one is left in it');
   });
 
+  test('without a network it waits, and goes on when Android says so', () async {
+    final p = Phone();
+    await p.start(servers);
+    hold = true;
+    await p.save(me, [file('film.mkv'), file('other.mkv')]);
+    await until(() => p.list.every((s) => s.done > 0));
+    onWork!('wait');
+    expect([for (final s in p.list) s.row.status], everyElement('Waiting for the network.'));
+    asked.clear();
+    await Future.delayed(const Duration(milliseconds: 200));
+    expect(asked, isEmpty, reason: 'no use trying');
+    hold = false;
+    onWork!('go');
+    await until(() => p.list.isEmpty);
+    expect(here('film.mkv').readAsBytesSync(), film);
+    expect(asked, everyElement(contains(' bytes=')));
+  });
+
   test('what is not there any more says so; signing out leaves nothing', () async {
     final p = Phone();
     await p.start(servers);
