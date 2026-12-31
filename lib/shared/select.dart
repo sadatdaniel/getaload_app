@@ -1,85 +1,11 @@
-// Selecting with mouse and keyboard, for file lists and grids. With a mouse: click selects, Ctrl and Shift add, a
-// double-click opens, dragging takes the selection along. On touch: a tap opens and a long press shows the menu.
+// The list or grid that shows a [Selection]: clicks, keys, right clicks, long presses, and dragging with the mouse.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/device.dart';
+import '../state/selection.dart';
 import 'ui.dart';
-
-class Selection extends ChangeNotifier {
-  List<String> _ids = const []; // what is shown, in order
-  final _chosen = <String>{};
-  String? _cursor, _anchor; // where the keyboard is, and where a Shift range starts
-  String? _clicked;
-  DateTime _at = DateTime(0), _opened = DateTime(0);
-  final focus = FocusNode(debugLabel: 'list');
-
-  Set<String> get chosen => _chosen;
-  String? get cursor => _cursor;
-  bool has(String id) => _chosen.contains(id);
-
-  /// Call with what is shown on every build: what is gone from the list leaves the selection.
-  void show(List<String> ids) {
-    _ids = ids;
-    _chosen.retainAll(ids);
-    if (!ids.contains(_cursor)) _cursor = null;
-    if (!ids.contains(_anchor)) _anchor = null;
-  }
-
-  void clear() => _set(const []);
-  void all() => _set(_ids);
-
-  void _set(Iterable<String> ids) {
-    _chosen
-      ..clear()
-      ..addAll(ids);
-    notifyListeners();
-  }
-
-  /// [extend] keeps the range from the anchor (Shift), [toggle] adds or removes one (Ctrl).
-  void choose(String id, {bool extend = false, bool toggle = false}) {
-    focus.requestFocus();
-    if (extend && _anchor != null) {
-      final a = _ids.indexOf(_anchor!), b = _ids.indexOf(id);
-      _cursor = id;
-      return _set(_ids.sublist(a < b ? a : b, (a < b ? b : a) + 1));
-    }
-    _cursor = _anchor = id;
-    if (!toggle) return _set([id]);
-    if (!_chosen.remove(id)) _chosen.add(id);
-    notifyListeners();
-  }
-
-  void move(int by, {bool extend = false}) {
-    if (_ids.isEmpty) return;
-    final i = _cursor == null ? (by > 0 ? 0 : _ids.length - 1) : _ids.indexOf(_cursor!) + by;
-    if (i < 0 || i >= _ids.length) return; // at the edge: stay
-    choose(_ids[i], extend: extend);
-  }
-
-  void _click(String id, VoidCallback open, {required bool mouse}) {
-    final now = DateTime.now();
-    if (!mouse) {
-      // A double tap opens once: its second tap must not open what sits in the same spot of the opened folder.
-      if (now.difference(_opened) < kDoubleTapTimeout) return;
-      _opened = now;
-      return open();
-    }
-    final keys = HardwareKeyboard.instance;
-    final twice = _clicked == id && now.difference(_at) < const Duration(milliseconds: 500);
-    _clicked = twice ? null : id;
-    _at = now;
-    if (twice) return open();
-    choose(id, extend: keys.isShiftPressed, toggle: keys.isControlPressed || keys.isMetaPressed);
-  }
-
-  @override
-  void dispose() {
-    focus.dispose();
-    super.dispose();
-  }
-}
 
 /// Runs [bindings] while [focus] itself has the keyboard, so never while someone types in a text field inside [child].
 /// Takes the keyboard whenever its tab is shown.
@@ -189,6 +115,7 @@ class SelectTile extends StatefulWidget {
   final VoidCallback onOpen;
   final void Function(Offset at) onMenu;
   final String Function()? dragLabel;
+  final double radius;
   final Widget child;
   const SelectTile({
     super.key,
@@ -197,6 +124,7 @@ class SelectTile extends StatefulWidget {
     required this.onOpen,
     required this.onMenu,
     this.dragLabel,
+    this.radius = 12,
     required this.child,
   });
   @override
@@ -211,7 +139,7 @@ class _SelectTileState extends State<SelectTile> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.selection, cs = Theme.of(context).colorScheme;
+    final s = widget.selection, cs = Theme.of(context).colorScheme, corners = BorderRadius.circular(widget.radius);
     void take() => s.has(widget.id) ? null : s.choose(widget.id);
     final tile = ListenableBuilder(
       listenable: s,
@@ -232,10 +160,7 @@ class _SelectTileState extends State<SelectTile> {
         return Semantics(
           selected: s.has(widget.id),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: s.has(widget.id) ? cs.primaryContainer : null,
-              borderRadius: BorderRadius.circular(12),
-            ),
+            decoration: BoxDecoration(color: s.has(widget.id) ? cs.primaryContainer : null, borderRadius: corners),
             child: child,
           ),
         );
@@ -245,12 +170,19 @@ class _SelectTileState extends State<SelectTile> {
           take();
           widget.onMenu(at);
         },
+        onHold: () => s.has(widget.id) ? null : s.pick(widget.id),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: corners,
           mouseCursor: SystemMouseCursors.basic,
           canRequestFocus: false,
           onHover: (h) => _mouse = h,
-          onTap: () => s._click(widget.id, widget.onOpen, mouse: _mouse),
+          onTap: () => s.click(
+            widget.id,
+            widget.onOpen,
+            mouse: _mouse,
+            extend: HardwareKeyboard.instance.isShiftPressed,
+            toggle: HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed,
+          ),
           child: widget.child,
         ),
       ),

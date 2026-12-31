@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-export 'net.dart' if (dart.library.js_interop) 'net_web.dart' show browserAgent, browserBack;
+export 'net.dart' if (dart.library.js_interop) 'net_web.dart' show browserAgent, browserBack, browserSave;
 
 /// Android or iOS: phone-only features (screen rotation, downloads to the phone) are hidden on the web and on desktops.
 final isPhone =

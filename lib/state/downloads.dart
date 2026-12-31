@@ -143,8 +143,8 @@ class Downloads extends ChangeNotifier {
   bool _closed = false;
 
   String error = ''; // why there is no list
-  num? free; // bytes left on the server
-  DateTime _freeAt = DateTime(0);
+  Space? space; // on the server's disk
+  DateTime _spaceAt = DateTime(0);
   DateTime? heardAt;
   bool lost = false; // the server can't be reached, for long enough to say so
 
@@ -194,12 +194,9 @@ class Downloads extends ChangeNotifier {
     _changed();
   }
 
-  /// "4 active · 25.5 MiB/s · 924.0 GiB free"
-  String get summary => [
-    if (active.value > 0) '${active.value} active',
-    if (rate > 0) '${fmtBytes(rate)}/s',
-    if (free != null) '${fmtBytes(free!)} free',
-  ].join(' · ');
+  /// "4 active · 25.5 MB/s · 924 GB free"
+  String get summary =>
+      [if (active.value > 0) '${active.value} active', if (rate > 0) '${fmtBytes(rate)}/s', ?space?.text].join(' · ');
 
   /// The browser's tab title: "43% · 4 downloads", or the name of the app while nothing runs.
   String get title {
@@ -247,7 +244,7 @@ class Downloads extends ChangeNotifier {
       _jobs = j;
       error = '';
       _changed();
-      _loadFree();
+      loadSpace();
     } catch (e) {
       if (_closed) return;
       if (e is ApiError && e.status == 401) _refresh?.cancel(); // a dead token: stop asking until signed in again
@@ -257,13 +254,13 @@ class Downloads extends ChangeNotifier {
     }
   }
 
-  // Once a minute is enough for a number that is rounded to 0.1 GiB.
-  Future<void> _loadFree() async {
-    final now = DateTime.now();
-    if (now.difference(_freeAt) < const Duration(minutes: 1)) return;
-    _freeAt = now;
+  // Once a minute is enough while things download; [now]: files were moved or deleted.
+  Future<void> loadSpace({bool now = false}) async {
+    final t = DateTime.now();
+    if (!now && t.difference(_spaceAt) < const Duration(minutes: 1)) return;
+    _spaceAt = t;
     try {
-      free = (await api.usage())['free'];
+      space = await api.space();
       _changed();
     } catch (_) {} // the list works without it
   }

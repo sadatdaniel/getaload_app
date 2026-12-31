@@ -36,6 +36,15 @@ void main() {
     expect(subtitleTag('Show.S01E10.srt', 'Show.S01E1.mkv'), isNull);
   });
 
+  test('the language in a name, also when there are several of one', () {
+    expect(
+      [
+        for (final n in ['en', 'en.2', 'pt-br.3', 'forced.en', 'English', '2', '', 'My film']) languageOf(n),
+      ],
+      ['en', 'en', 'pt-br', 'en', 'English', '', '', ''],
+    );
+  });
+
   test('one code per language', () {
     for (final c in ['eng', 'EN', 'English']) {
       expect(langCode(c), 'en');

@@ -9,7 +9,10 @@ import 'package:getaload/core/api.dart';
 import 'package:getaload/main.dart';
 import 'package:getaload/core/servers.dart';
 import 'package:getaload/core/settings.dart';
+import 'package:getaload/shared/place_link.dart';
 import 'package:getaload/state/downloads.dart';
+import 'package:getaload/state/files.dart';
+import 'package:getaload/state/media.dart';
 import 'package:getaload/state/place.dart';
 import 'package:getaload/web/shell.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -125,7 +128,7 @@ void main() {
     }
 
     int tab() => tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
-    Finder inPath(String name) => find.widgetWithText(ActionChip, name);
+    Finder inPath(String name) => find.widgetWithText(AppBar, name);
     window(tester, const Size(400, 800));
     await settle();
     await tester.tap(find.text('Files'));
@@ -181,7 +184,7 @@ void main() {
       await settle();
       expect(find.byType(NavigationBar), findsNWidgets(bar), reason: '$size');
       expect(find.byType(NavigationRail), findsNWidgets(rail), reason: '$size');
-      expect(find.widgetWithText(ActionChip, 'Private folder'), findsOneWidget, reason: '$size');
+      expect(find.widgetWithText(bar == 1 ? AppBar : PlaceLink, 'Private folder'), findsOneWidget, reason: '$size');
     }
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20));
@@ -194,14 +197,19 @@ void main() {
     final handle = tester.ensureSemantics();
     final place = Place()..go(['files', 'Series', 'Season 1']);
     final downloads = Downloads(servers.current!);
-    addTearDown(downloads.dispose);
+    final files = Files(downloads, place), media = Media(downloads, place);
+    addTearDown(() {
+      files.dispose();
+      media.dispose();
+      downloads.dispose();
+    });
     await tester.pumpWidget(
       MaterialApp(
-        home: WebShell(servers: servers, place: place, downloads: downloads),
+        home: WebShell(servers: servers, place: place, downloads: downloads, files: files, media: media),
       ),
     );
     await tester.pump();
-    expect(find.widgetWithText(ActionChip, 'Season 1'), findsOneWidget, reason: 'opened by its address');
+    expect(find.widgetWithText(PlaceLink, 'Season 1'), findsOneWidget, reason: 'opened by its address');
     Uri? link(String label) => tester.getSemantics(find.text(label).first).getSemanticsData().linkUrl;
     expect('${link('Settings')}', '/settings');
     await tester.tap(find.text('Settings').first);
@@ -271,10 +279,10 @@ void main() {
     expect((history.join(' '), at), (all.join(' '), 2));
     await browser(-1);
     expect((history.join(' '), at), (all.join(' '), 1));
-    expect(find.widgetWithText(ActionChip, 'Private folder'), findsNothing);
+    expect(find.widgetWithText(PlaceLink, 'Private folder'), findsNothing);
     await browser(1);
     expect((history.join(' '), at), (all.join(' '), 2));
-    expect(find.widgetWithText(ActionChip, 'Private folder'), findsOneWidget);
+    expect(find.widgetWithText(PlaceLink, 'Private folder'), findsOneWidget);
 
     // Something is open above the page: Back closes it, the page stays.
     void open(String text) => showDialog(
@@ -289,7 +297,7 @@ void main() {
     expect([find.text('first').evaluate().length, find.text('second').evaluate().length], [1, 0]);
     await browser(-1);
     expect(find.text('first'), findsNothing);
-    expect(find.widgetWithText(ActionChip, 'Private folder'), findsOneWidget);
+    expect(find.widgetWithText(PlaceLink, 'Private folder'), findsOneWidget);
 
     // Closed with a tap instead: Back must not need an extra press, and the next page takes the step over.
     open('third');
@@ -298,7 +306,7 @@ void main() {
     await settle();
     expect(find.text('third'), findsNothing);
     await browser(-1);
-    expect(find.widgetWithText(ActionChip, 'Private folder'), findsNothing);
+    expect(find.widgetWithText(PlaceLink, 'Private folder'), findsNothing);
     expect(history[at], '/files');
     open('fourth');
     await settle();

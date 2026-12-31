@@ -192,11 +192,13 @@ Offset anchorOf(BuildContext context) {
   return box.localToGlobal(box.size.bottomLeft(Offset.zero));
 }
 
-/// Wraps an entry so right click (desktop, web) and long press (touch) open its context menu where it happened.
+/// Wraps an entry so right click (desktop, web) and long press (touch) open its context menu where it happened. With
+/// [onHold] a long press does that instead.
 class ContextMenuArea extends StatelessWidget {
   final Widget child;
   final void Function(Offset at) onMenu;
-  const ContextMenuArea({super.key, required this.child, required this.onMenu});
+  final VoidCallback? onHold;
+  const ContextMenuArea({super.key, required this.child, required this.onMenu, this.onHold});
 
   @override
   Widget build(BuildContext context) => GestureDetector(
@@ -205,7 +207,11 @@ class ContextMenuArea extends StatelessWidget {
     child: GestureDetector(
       // Not for the mouse: holding its button is the start of a drag.
       supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus},
-      onLongPressStart: (d) => onMenu(d.globalPosition),
+      onLongPressStart: (d) {
+        if (onHold == null) return onMenu(d.globalPosition);
+        Feedback.forLongPress(context); // Android: the phone answers with a short buzz
+        onHold!();
+      },
       child: child,
     ),
   );
@@ -388,8 +394,10 @@ class Choice<T> extends StatelessWidget {
 }
 
 /// Something to choose or look at: a sheet from the bottom in small windows, a dialog in others. [builder] returns a
-/// [Panel]. (To confirm something, use [confirm].)
-Future<T?> showPanel<T>(BuildContext context, WidgetBuilder builder) => WindowSize.of(context).compact
+/// [Panel]. [beside]: at the right, without darkening the rest, for what changes the picture while it is chosen. (To
+/// confirm something, use [confirm].)
+Future<T?> showPanel<T>(BuildContext context, WidgetBuilder builder, {bool beside = false}) =>
+    WindowSize.of(context).compact
     ? showModalBottomSheet<T>(
         context: context,
         showDragHandle: true,
@@ -402,10 +410,12 @@ Future<T?> showPanel<T>(BuildContext context, WidgetBuilder builder) => WindowSi
       )
     : showDialog<T>(
         context: context,
+        barrierColor: beside ? Colors.transparent : null,
         builder: (c) => Dialog(
-          insetPadding: const EdgeInsets.all(24),
+          alignment: beside ? Alignment.centerRight : null,
+          insetPadding: EdgeInsets.all(beside ? 12 : 24),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+            constraints: BoxConstraints(maxWidth: beside ? 400 : 520, maxHeight: 620),
             child: Padding(padding: const EdgeInsets.only(top: 12), child: builder(c)),
           ),
         ),
@@ -465,8 +475,11 @@ class AddFirst extends StatelessWidget {
   );
 }
 
-Future<void> showPopup(BuildContext context, String title, WidgetBuilder content) =>
-    showPanel(context, (c) => Panel(title: title, content: content(c)));
+Future<void> showPopup(BuildContext context, String title, WidgetBuilder content, {bool beside = false}) => showPanel(
+  context,
+  beside: beside,
+  (c) => Panel(title: title, content: content(c)),
+);
 
 /// The original text of an error, to read or to copy for someone who can help.
 Future<void> showDetails(BuildContext context, String text) => showPopup(

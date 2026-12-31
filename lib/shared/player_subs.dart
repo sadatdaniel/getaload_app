@@ -19,31 +19,62 @@ class PlayerSubs extends ChangeNotifier {
   final chosen = ['no', 'no'];
   final delay = [0.0, 0.0];
   bool _off = false; // the person switched subtitles off: the next file doesn't switch them on again
+  bool get off => _off;
+  final names = <String>{}; // the files that can be chosen already
+  String _item = '';
   final _files = <SubtitleSource>[]; // browser
   final _cues = <String, List<Cue>>{}; // browser, by URL
 
   /// What can be chosen: (id, name, where it comes from).
-  List<(String, String, String)> get tracks => _mpv == null
-      ? [for (final f in _files) (f.url, langName(f.language) ?? f.title, f.title)]
-      : [
-          for (final t in _player.state.tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'))
-            (
-              t.id,
-              langName(t.language ?? '') ?? (t.title?.isNotEmpty == true ? t.title! : 'Track ${t.id}'),
-              [t.title, t.codec].where((x) => x?.isNotEmpty == true).join(' · '),
-            ),
-        ];
+  /// Several of one language are numbered: English, English 2.
+  List<(String, String, String)> get tracks {
+    final seen = <String, int>{};
+    String numbered(String name) {
+      final n = seen[name] = (seen[name] ?? 0) + 1;
+      return n == 1 ? name : '$name $n';
+    }
 
-  /// Adds the item's subtitle files and switches the best one on: a preferred language first, else the first file.
+    return _mpv == null
+        ? [for (final f in _files) (f.url, numbered(langName(f.language) ?? f.title), f.title)]
+        : [
+            for (final t in _player.state.tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'))
+              (
+                t.id,
+                numbered(langName(t.language ?? '') ?? (t.title?.isNotEmpty == true ? t.title! : 'Track ${t.id}')),
+                [t.title, t.codec].where((x) => x?.isNotEmpty == true).join(' · '),
+              ),
+          ];
+  }
+
+  /// [pick] for the first line, by the person: remembered for this video when it is a file.
+  Future<void> choose(String id) async {
+    await pick(0, id);
+    final from = tracks.where((t) => t.$1 == id).firstOrNull?.$3 ?? '';
+    await AppSettings.instance.rememberSubtitle(_item, names.where(from.startsWith).firstOrNull);
+  }
+
+  /// The one after the one that is shown, round and round; null when there is only one.
+  String? get next {
+    final all = tracks;
+    if (all.length < 2) return null;
+    return all[(all.indexWhere((t) => t.$1 == chosen[0]) + 1) % all.length].$1;
+  }
+
+  /// Adds the item's subtitle files and switches the best one on: the one the person chose for it before, else a
+  /// preferred language, else the first file.
   Future<void> open(Playable item) async {
     chosen.setAll(0, ['no', 'no']);
+    _item = item.id;
+    names.clear();
     _files.clear();
     _cues.clear();
     final want = [
       ...AppSettings.instance.preferredLanguages.split(','),
       AppSettings.instance.subtitleLanguage,
     ].where((l) => l.isNotEmpty).map(langCode);
+    final mine = AppSettings.instance.subtitleOf(item.id)?.split('/').last;
     final best =
+        item.subtitles.where((s) => s.title == mine).firstOrNull ??
         want.map((l) => item.subtitles.where((s) => langCode(s.language) == l).firstOrNull).nonNulls.firstOrNull ??
         item.subtitles.firstOrNull;
     for (final s in item.subtitles) {
@@ -53,6 +84,7 @@ class PlayerSubs extends ChangeNotifier {
   }
 
   Future<void> add(SubtitleSource s, Server? via, {bool show = true}) async {
+    names.add(s.title);
     if (_mpv != null) {
       final u = await LocalProxy.instance.wrap(s.url, via);
       await _mpv.command(['sub-add', u, show ? 'select' : 'auto', s.title, s.language]);
@@ -64,8 +96,13 @@ class PlayerSubs extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Takes a file out of the list again (it was replaced by another one).
+  /// Takes a file that was deleted out of the list again.
   Future<void> remove(String id) async {
+    names.removeWhere((tracks.where((t) => t.$1 == id).firstOrNull?.$3 ?? '').startsWith);
+    final off = _off; // deleting one doesn't switch them off for the next file
+    if (chosen[0] == id) await pick(0, 'no');
+    if (chosen[1] == id) await pick(1, 'no');
+    _off = off;
     await _mpv?.command(['sub-remove', id]);
     _files.removeWhere((f) => f.url == id);
     notifyListeners();

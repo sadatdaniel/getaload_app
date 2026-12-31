@@ -20,7 +20,7 @@ void main() {
       ),
       (
         'waiting for disk space: needs 812 MiB, 300 MiB free',
-        'Waiting for space on the server: needs 812 MiB, 300 MiB is free.',
+        'Waiting for space on the server: needs 851 MB, 315 MB is free.',
         null,
       ),
       ('the gdrive provider is switched off', 'Google Drive is switched off on this server.', null),

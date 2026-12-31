@@ -1,5 +1,7 @@
 // What went wrong, in words that help: one table for the whole app. The technical text stays available as details.
 
+import 'format.dart';
+
 /// What helps, when it is something the person can do in the app.
 enum Fix { signInToSite, connectDrive }
 
@@ -16,7 +18,7 @@ const _signedOut = 'This site wants you to be signed in.';
 final _known = <(RegExp, String, Fix?)>[
   (
     RegExp(r'waiting for disk space: needs (\d+) MiB, (\d+) MiB free'),
-    r'Waiting for space on the server: needs $1 MiB, $2 MiB is free.',
+    r'Waiting for space on the server: needs $1, $2 is free.',
     null,
   ),
   (RegExp(r'waiting for disk space|no space left', caseSensitive: false), 'The server is running out of space.', null),
@@ -96,7 +98,12 @@ Problem explain(Object error) {
   for (final (pattern, text, fix) in _known) {
     final m = pattern.firstMatch(raw);
     if (m == null) continue;
-    return Problem(text.replaceAllMapped(RegExp(r'\$(\d)'), (g) => m[int.parse(g[1]!)]!), fix: fix, details: raw);
+    String value(Match g) {
+      final v = m[int.parse(g[1]!)]!;
+      return pattern.pattern.contains('MiB') ? fmtBytes(int.parse(v) << 20) : v; // sizes, in the units of the app
+    }
+
+    return Problem(text.replaceAllMapped(RegExp(r'\$(\d)'), value), fix: fix, details: raw);
   }
   if (raw.isEmpty || _technical.hasMatch(raw)) return Problem("That didn't work.", details: raw);
   return Problem(raw[0].toUpperCase() + raw.substring(1)); // the server's own sentences are written for people

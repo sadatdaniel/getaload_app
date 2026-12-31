@@ -9,8 +9,7 @@ import '../core/servers.dart';
 import '../state/downloads.dart';
 import '../state/place.dart';
 import 'discover.dart';
-import 'files.dart';
-import 'library.dart';
+
 import 'settings_screen.dart';
 
 /// [count] is a number shown beside the label.
@@ -40,7 +39,7 @@ class Sections extends StatefulWidget {
   final Servers servers;
   final Place place;
   final Downloads downloads;
-  final Widget downloadsPage; // the web and Android each have their own
+  final Widget downloadsPage, filesPage, mediaPage; // as the web or Android wants them
   final Widget Function(BuildContext context, List<Section> sections, int shown, Widget pages) builder;
   const Sections({
     super.key,
@@ -48,6 +47,8 @@ class Sections extends StatefulWidget {
     required this.place,
     required this.downloads,
     required this.downloadsPage,
+    required this.filesPage,
+    required this.mediaPage,
     required this.builder,
   });
   @override
@@ -116,11 +117,11 @@ class _SectionsState extends State<Sections> {
       ),
       (
         (id: 'files', label: 'Files', icon: Icons.folder_outlined, selected: Icons.folder, count: null),
-        FilesView(key: ValueKey('files$id'), server: s, place: place),
+        KeyedSubtree(key: ObjectKey((widget.downloads, 'files')), child: widget.filesPage),
       ),
       (
         (id: 'media', label: 'Media', icon: Icons.video_library_outlined, selected: Icons.video_library, count: null),
-        MediaView(key: ValueKey('media$id'), servers: servers, server: s, place: place),
+        KeyedSubtree(key: ObjectKey((widget.downloads, 'media')), child: widget.mediaPage),
       ),
       if (addonsEnabled.value) // only while add-ons are on
         (
@@ -145,8 +146,10 @@ class _SectionsState extends State<Sections> {
             Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
-                // Readable width on big screens, like a website. Downloads has its details beside the list.
-                constraints: BoxConstraints(maxWidth: x.id == 'downloads' ? 1600 : 1200),
+                // Readable width on big screens, like a website. Lists of things may take more than text.
+                constraints: BoxConstraints(
+                  maxWidth: const {'downloads', 'files', 'media'}.contains(x.id) ? 1600 : 1200,
+                ),
                 child: page,
               ),
             ),

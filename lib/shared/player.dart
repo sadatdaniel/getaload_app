@@ -1,6 +1,7 @@
 // The video player (media_kit / libmpv). Plays any Playable: server files through the local pinning proxy,
 // files on the phone, and later plugin streams.
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:file_picker/file_picker.dart';
@@ -16,14 +17,17 @@ import '../core/device.dart';
 import '../core/api.dart';
 import 'browser_play.dart';
 import 'browser_video.dart' if (dart.library.js_interop) 'browser_video_web.dart';
-import 'files.dart' show pickFolder;
+import 'middle_text.dart';
+import 'pick_folder.dart';
 import 'media.dart';
 import 'player_subs.dart';
 import '../core/proxy.dart' if (dart.library.js_interop) '../core/proxy_web.dart';
 import '../core/settings.dart';
+import '../state/files.dart' show parentOf;
 import 'subtitles.dart';
 import 'ui.dart';
 import 'watch.dart';
+import 'window.dart';
 
 bool _mediaKitReady = false;
 
@@ -180,9 +184,18 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
   late final Api? _api = widget.item.via == null ? null : Api(widget.item.via!);
   String? get _path => (_item.source['archive'] ?? '').isEmpty && _api != null ? _item.source['path'] : null;
 
+  // In a browser the focus falls back to the page when the bars hide, and then no shortcut would work until a click.
+  void _keepKeys() {
+    if (_keys.hasFocus) return;
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (mounted && !_keys.hasFocus && (ModalRoute.of(context)?.isCurrent ?? false)) _keys.requestFocus();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _keys.addListener(_keepKeys);
     _subs.addListener(() => mounted ? setState(() {}) : null);
     _hwdec = _s.hwdec;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -194,7 +207,8 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
     _player.stream.width.listen(_followVideo);
     _player.stream.height.listen(_followVideo);
     _player.stream.completed.listen((done) {
-      if (done && _s.autoplayNext && widget.list != null && _index + 1 < widget.list!.length) _go(1);
+      if (done && _s.autoplayNext && widget.list != null && _index + 1 < widget.list!.length) _announce();
+      if (!done && _upNext != null) _stay(); // someone went back into this one
     });
     _open();
     _saver = Timer.periodic(const Duration(seconds: 5), (_) => _save());
@@ -214,6 +228,7 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
   void dispose() {
     _keys.dispose();
     _saver?.cancel();
+    _count?.cancel();
     _statTimer?.cancel();
     _save(force: true);
     _subs.dispose();
@@ -250,7 +265,13 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
       await _player.open(Media(url, httpHeaders: _item.headers, start: start));
     }
     try {
+      _ids.clear();
       await _subs.open(_item);
+      // The one chosen for it before can have any name, so it may not be among those that belong to it.
+      final mine = _s.subtitleOf(_item.id);
+      if (mine != null && mine.contains('/') && !_subs.names.contains(mine.split('/').last) && !_subs.off) {
+        await _useFile(mine).catchError((_) {}); // it was moved or deleted
+      }
     } catch (e) {
       tell(e); // the video plays without them
     }
@@ -284,8 +305,62 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
     WatchSync.push(_item, pos, dur, force: force);
   }
 
+  // ---- up next: a few seconds to say no before the next one starts ----
+
+  int? _upNext; // seconds left
+  Timer? _count;
+
+  void _announce() {
+    _count?.cancel();
+    setState(() => _upNext = 5);
+    _count = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_upNext == 1) return unawaited(_go(1));
+      setState(() => _upNext = _upNext! - 1);
+    });
+  }
+
+  void _stay() {
+    _count?.cancel();
+    if (_upNext != null) setState(() => _upNext = null);
+  }
+
+  Widget _upNextBox() => Material(
+    color: const Color(0xE61E293B),
+    borderRadius: BorderRadius.circular(12),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Up next in $_upNext s', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: MiddleText(widget.list!.name(_index + 1), style: const TextStyle(color: Colors.white)),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: _stay,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: const Text('Stop'),
+              ),
+              FilledButton(onPressed: () => _go(1), child: const Text('Play now')),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
   // Previous or next file of the folder. The current position is saved first, so coming back resumes.
   Future<void> _go(int delta) async {
+    _stay();
     final list = widget.list;
     final i = _index + delta;
     if (list == null || i < 0 || i >= list.length) return;
@@ -637,7 +712,8 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
     );
   }
 
-  Future<void> _popup(String title, WidgetBuilder content) => showPopup(context, title, content);
+  // Beside the picture, so that it can be seen what a choice does.
+  Future<void> _popup(String title, WidgetBuilder content) => showPopup(context, title, content, beside: true);
 
   // ---- choosing tracks and subtitles ----
 
@@ -648,29 +724,77 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
     () => _subs.shift(n, 0.1).then((_) => changed()),
   );
 
-  /// Shows a subtitle file of the server. Returns its id in [_subs].
-  Future<String> _useFile(String path) async {
-    final e = FileEntry(name: path.split('/').last, path: path);
-    final tag = subtitleTag(e.name, _path?.split('/').last ?? '') ?? '';
-    await _subs.add(
-      SubtitleSource((await _api!.signedUrl(e)).toString(), title: e.name, language: tag.split('.').first),
-      _item.via,
-    );
-    return _subs.chosen[0];
+  final _ids = <String, String>{}; // of the files taken while this one plays: path and track
+
+  // Files taken here can have any name, so these are remembered with their path.
+  Future<void> _choose(String id) async {
+    await _subs.choose(id);
+    final path = _ids.entries.where((e) => e.value == id).firstOrNull?.key;
+    if (path != null) await _s.rememberSubtitle(_item.id, path);
   }
 
-  void _find() {
-    String? before; // trying the next result replaces the last one, here as on the server
-    findSubtitles(
-      context,
-      _api!,
-      _path!,
-      onUse: (path) async {
-        final id = await _useFile(path);
-        if (before != null) await _subs.remove(before!);
-        before = id;
-      },
+  /// Shows a subtitle file of the server, and remembers it for this video.
+  Future<void> _useFile(String path) async {
+    if (_ids[path] case final id?) return _choose(id);
+    final e = FileEntry(name: path.split('/').last, path: path);
+    final tag = subtitleTag(e.name, _path?.split('/').last ?? '') ?? stemOf(e.name);
+    await _subs.add(
+      SubtitleSource((await _api!.signedUrl(e)).toString(), title: e.name, language: languageOf(tag)),
+      _item.via,
     );
+    _ids[path] = _subs.chosen[0];
+    await _choose(_subs.chosen[0]);
+  }
+
+  void _find() => findSubtitles(
+    context,
+    _api!,
+    _path!,
+    show: _useFile,
+    drop: (path) async {
+      final id = _ids.remove(path);
+      if (id != null) await _subs.remove(id);
+    },
+  );
+
+  // The next subtitle, to see which one fits. Said in a message with a way on.
+  Future<void> _nextSubtitle() async {
+    final id = _subs.next;
+    if (id == null) {
+      return tell(_subs.tracks.isEmpty ? 'This video has no subtitles yet (C).' : 'There is only this one.');
+    }
+    await _showSubtitle(id);
+  }
+
+  Future<void> _showSubtitle(String id) async {
+    try {
+      await _choose(id);
+    } catch (e) {
+      return tell(e);
+    }
+    final all = _subs.tracks, i = all.indexWhere((t) => t.$1 == id);
+    if (!mounted || i < 0) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar(); // of the one before
+    say(
+      context,
+      '${all[i].$2} (${i + 1} of ${all.length})',
+      action: all.length < 2 ? null : SnackBarAction(label: 'Try next', onPressed: _nextSubtitle),
+      duration: const Duration(seconds: 6),
+    );
+  }
+
+  // The subtitle files beside the video that aren't in the list, because they are named differently. Those of the other
+  // videos there, say the other episodes, are left out: "Choose from my files" shows them.
+  Future<List<FileEntry>> _others() async {
+    if (_path == null) return const [];
+    try {
+      final l = await _api!.list(parentOf(_path!)), others = l.where((e) => e.isVideo && e.path != _path);
+      bool free(FileEntry s) => others.every((v) => subtitleTag(s.name, v.name) == null);
+      return l.where((e) => e.isSubtitle && !_subs.names.contains(e.name) && free(e)).toList()
+        ..sort((a, b) => byName(a.name, b.name));
+    } catch (_) {
+      return const []; // the rest of the window works without them
+    }
   }
 
   /// Subtitle files from this device: saved next to the video on the server, and shown.
@@ -710,7 +834,10 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
 
   Future<void> _tracks() async {
     await _subs.refresh();
+    final others = _others();
     if (!mounted) return;
+    // A sheet covers the place of the subtitles, so it closes and a message offers the next one.
+    final small = WindowSize.of(context).compact;
     await _popup(
       'Subtitles and audio',
       (c) => ListenableBuilder(
@@ -723,6 +850,12 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
             final video = tr.video.where((t) => t.id != 'auto' && t.id != 'no').toList();
             final subs = _subs.tracks;
             void pick(int n, String id) => _subs.pick(n, id).catchError((e) => tell(e));
+            void first(String id) {
+              if (!small || id == 'no') return unawaited(_choose(id).catchError((e) => tell(e)));
+              Navigator.pop(c);
+              _showSubtitle(id);
+            }
+
             Widget row(String title, {String? sub, IconData? icon, bool on = false, VoidCallback? tap}) => ListTile(
               dense: true,
               selected: on,
@@ -744,9 +877,37 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  row('Off', on: _subs.chosen[0] == 'no', tap: () => pick(0, 'no')),
+                  row('Off', on: _subs.chosen[0] == 'no', tap: () => first('no')),
                   for (final (id, name, from) in subs)
-                    row(name, sub: from, on: _subs.chosen[0] == id, tap: () => pick(0, id)),
+                    row(name, sub: from, on: _subs.chosen[0] == id, tap: () => first(id)),
+                  FutureBuilder(
+                    future: others,
+                    builder: (_, snap) {
+                      final more = (snap.data ?? const []).where((e) => !_subs.names.contains(e.name)).toList();
+                      if (more.isEmpty) return const SizedBox();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                            child: Text(
+                              'Also in this folder',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                          for (final e in more)
+                            row(
+                              e.name,
+                              icon: Icons.closed_caption_outlined,
+                              tap: () {
+                                if (small) Navigator.pop(c);
+                                _useFile(e.path).catchError(tell);
+                              },
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                   if (_path != null) ...[
                     const Divider(height: 13),
                     row('Find subtitles online…', icon: Icons.search, tap: then(_find)),
@@ -1075,6 +1236,13 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
                                 ),
                         ),
                         if (_stats) Positioned(top: 64, left: 12, child: IgnorePointer(child: _statsBox())),
+                        if (_upNext != null)
+                          Positioned(
+                            right: 16,
+                            bottom: 96,
+                            width: min(340, MediaQuery.sizeOf(context).width - 32),
+                            child: _upNextBox(),
+                          ),
                         if (_error.isNotEmpty)
                           Positioned(
                             left: 16,
@@ -1114,12 +1282,14 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
       onTap: _player.playOrPause,
     ),
     MenuAction('Subtitles and audio…', icon: Icons.closed_caption_outlined, shortcut: 'C', onTap: _tracks),
+    if (_subs.next != null)
+      MenuAction('Next subtitle', icon: Icons.skip_next_outlined, shortcut: 'V', onTap: _nextSubtitle),
     MenuAction('Playback…', icon: Icons.tune, shortcut: 'S', onTap: _quick),
     if (isDesktop) MenuAction('Fullscreen', icon: Icons.fullscreen, shortcut: 'F', onTap: _fullscreen),
   ]);
 
   // Common player keys (YouTube, VLC, mpv): space/k play-pause, arrows/j/l seek, up/down volume, m mute, f fullscreen,
-  // n/p next/previous file, [ ] speed, c tracks, s settings, Escape back.
+  // n/p next/previous file, [ ] speed, c tracks, v next subtitle, s settings, Escape back.
   Map<ShortcutActivator, VoidCallback> _shortcuts(int step) {
     double muted = 0;
     void speed(double d) => _player.setRate((_player.state.rate + d).clamp(0.25, 4.0));
@@ -1129,6 +1299,7 @@ class _PlayerScreenState extends State<PlayerScreen> with Says {
       const SingleActivator(LogicalKeyboardKey.mediaPlayPause): _player.playOrPause,
       const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _seekBy(-step),
       const SingleActivator(LogicalKeyboardKey.arrowRight): () => _seekBy(step),
+      const SingleActivator(LogicalKeyboardKey.keyV): _nextSubtitle,
       const SingleActivator(LogicalKeyboardKey.keyJ): () => _seekBy(-step),
       const SingleActivator(LogicalKeyboardKey.keyL): () => _seekBy(step),
       const SingleActivator(LogicalKeyboardKey.arrowUp): () => _volumeBy(5),

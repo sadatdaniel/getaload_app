@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
+import '../core/problem.dart';
 import '../core/settings.dart';
 import 'ui.dart';
 
@@ -147,6 +148,14 @@ String langCode(String c) {
   return _long[c] ?? (c.length == 3 && _languages.containsKey(c.substring(0, 2)) ? c.substring(0, 2) : c);
 }
 
+/// The language in what follows a video's name: "en" of "en.2" (the second English one) and of "forced.en". It stands
+/// at the end; further in front "No" can be part of a title.
+String languageOf(String tag) => tag
+    .split(RegExp(r'[._ ]+'))
+    .reversed
+    .take(2)
+    .firstWhere((p) => _languages.containsKey(langCode(p)), orElse: () => '');
+
 /// "English" for a known code, else null.
 String? langName(String c) => _languages[langCode(c)];
 
@@ -165,16 +174,26 @@ Future<String> uploadSubtitle(Api api, String name, Uint8List data, {String? vid
 
 // ---- finding one online ----
 
-/// The "Find subtitles" window for a video on the server. [onUse] gets the path of each subtitle the person tries;
-/// trying another one replaces it, so only the last choice stays next to the video.
-Future<void> findSubtitles(BuildContext context, Api api, String video, {Future<void> Function(String path)? onUse}) =>
-    showPopup(context, 'Find subtitles', (_) => _Find(api: api, video: video, onUse: onUse));
+/// The "Find subtitles" window for a video on the server. Every one the person takes is saved next to the video, as many
+/// as they like. In the player [show] puts one on the picture and [drop] takes a deleted one off it.
+Future<void> findSubtitles(
+  BuildContext context,
+  Api api,
+  String video, {
+  Future<void> Function(String path)? show,
+  Future<void> Function(String path)? drop,
+}) => showPopup(
+  context,
+  'Find subtitles',
+  beside: show != null,
+  (_) => _Find(api: api, video: video, show: show, drop: drop),
+);
 
 class _Find extends StatefulWidget {
   final Api api;
   final String video;
-  final Future<void> Function(String path)? onUse;
-  const _Find({required this.api, required this.video, this.onUse});
+  final Future<void> Function(String path)? show, drop;
+  const _Find({required this.api, required this.video, this.show, this.drop});
   @override
   State<_Find> createState() => _FindState();
 }
@@ -185,7 +204,8 @@ class _FindState extends State<_Find> {
   Map<String, dynamic>? _title; // the chosen film or series
   Map<String, dynamic> _guess = {};
   bool _busy = true, _change = false;
-  String _error = '', _trying = '', _used = '', _saved = '';
+  String _error = '', _trying = '', _shown = '';
+  final _saved = <String, String>{}; // what this window saved: its address online, and its path
   String _lang = AppSettings.instance.subtitleLanguage;
 
   String get _name => widget.video.split('/').last;
@@ -256,28 +276,70 @@ class _FindState extends State<_Find> {
     if (_subs.isEmpty) _error = 'No subtitles for this title yet.';
   }
 
-  Future<void> _use(Map<String, dynamic> s) async {
+  Future<void> _try(String url, Future<void> Function() f) async {
     setState(() {
-      _trying = s['url'];
+      _trying = url;
       _error = '';
     });
     try {
-      final lang = langCode(s['lang'] ?? '');
-      final r = await widget.api.call('POST', '/v1/subtitles/save', {
-        'url': s['url'],
-        'video': widget.video,
-        'lang': lang,
-      });
-      final before = _saved;
-      _saved = r['path'];
-      _used = s['url'];
-      await widget.onUse?.call(_saved);
-      if (before.isNotEmpty) await widget.api.delete(before); // only ever one this window saved itself
-      Api.filesChanged.value++;
+      await f();
     } catch (e) {
-      _error = e.toString();
+      _error = explain(e).text;
     }
     if (mounted) setState(() => _trying = '');
+  }
+
+  // Saves it, if it isn't yet, and shows it in the player.
+  Future<void> _use(Map<String, dynamic> s) => _try(s['url'], () async {
+    final url = s['url'] as String;
+    if (_saved[url] == null) {
+      final r = await widget.api.call('POST', '/v1/subtitles/save', {
+        'url': url,
+        'video': widget.video,
+        'lang': langCode(s['lang'] ?? ''),
+      });
+      _saved[url] = r['path'];
+      Api.filesChanged.value++;
+    }
+    await widget.show?.call(_saved[url]!);
+    _shown = url;
+  });
+
+  Future<void> _delete(String url) => _try(url, () async {
+    await widget.drop?.call(_saved[url]!);
+    if (_shown == url) _shown = '';
+    await widget.api.delete(_saved[url]!); // only ever one this window saved itself
+    _saved.remove(url);
+    Api.filesChanged.value++;
+  });
+
+  Widget _result(Map<String, dynamic> s, int number) {
+    final url = s['url'] as String, saved = _saved.containsKey(url), playing = widget.show != null;
+    final on = saved && url == _shown && playing;
+    return SettingsRow(
+      title: (s['label'] as String?) ?? '${langName(_lang) ?? _lang} $number',
+      subtitle: on
+          ? 'On the video now. Wrong timing? Use another one; you keep them all.'
+          : saved
+          ? 'Saved next to the video'
+          : s['subtitleFileName'] ?? s['addon'],
+      trailing: saved && (on || !playing)
+          ? IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: 'Delete this one',
+              onPressed: _trying.isEmpty ? () => _delete(url) : null,
+            )
+          : TextButton(
+              onPressed: _trying.isEmpty ? () => _use(s) : null,
+              child: Text(
+                url == _trying
+                    ? 'Loading…'
+                    : playing
+                    ? 'Use'
+                    : 'Save',
+              ),
+            ),
+    );
   }
 
   String _label(Map<String, dynamic> t) => [t['name'], if (t['year'] != null) '(${t['year']})'].join(' ');
@@ -366,23 +428,7 @@ class _FindState extends State<_Find> {
               ),
             ),
           if (!_busy)
-            for (final (i, s) in shown.indexed)
-              SettingsRow(
-                title: (s['label'] as String?) ?? '${langName(_lang) ?? _lang} ${i + 1}',
-                subtitle: s['url'] == _used
-                    ? 'Saved next to the video. Wrong timing? Try the next one.'
-                    : s['subtitleFileName'] ?? s['addon'],
-                trailing: TextButton(
-                  onPressed: _trying.isNotEmpty || s['url'] == _used ? null : () => _use(s),
-                  child: Text(
-                    s['url'] == _trying
-                        ? 'Loading…'
-                        : s['url'] == _used
-                        ? 'In use'
-                        : 'Use',
-                  ),
-                ),
-              ),
+            for (final (i, s) in shown.indexed) _result(s, i + 1),
         ],
       ),
     );

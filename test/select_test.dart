@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getaload/shared/select.dart';
 import 'package:getaload/shared/ui.dart';
+import 'package:getaload/state/selection.dart';
 
 void main() {
   setUp(watchPresses);
@@ -108,11 +109,34 @@ void main() {
     );
   });
 
-  testWidgets('touch: a long press opens the menu', (t) async {
+  testWidgets('touch: a long press starts choosing, then taps add and remove until nothing is left', (t) async {
     await show(t);
     await t.longPress(find.text('f1'));
-    await t.pumpAndSettle();
-    expect(menus, ['f1']);
+    await t.pump();
+    expect(
+      [sel.chosen, sel.picking, menus],
+      [
+        {'f1'},
+        true,
+        isEmpty,
+      ],
+    );
+    await t.tap(find.text('f3'));
+    await t.longPress(find.text('f3')); // another long press keeps it
+    await t.pump();
+    expect(
+      [sel.chosen, opened],
+      [
+        {'f1', 'f3'},
+        isEmpty,
+      ],
+    );
+    await t.tap(find.text('f1'));
+    await t.tap(find.text('f3'));
+    await t.pump();
+    expect([sel.chosen, sel.picking], [isEmpty, false]);
+    await t.tap(find.text('f2'));
+    expect(opened, ['f2']);
   });
 
   testWidgets('keyboard: arrows, Enter and the shortcuts, but not while typing', (t) async {

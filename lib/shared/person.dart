@@ -11,7 +11,7 @@ class PersonButton extends StatelessWidget {
   final Servers servers;
   final Place place;
   final bool small; // only the initial
-  final bool withServers; // also switches servers, where there is no [ServerButton]
+  final bool withServers; // also switches servers (Android)
   const PersonButton({
     super.key,
     required this.servers,
@@ -63,31 +63,6 @@ class PersonButton extends StatelessWidget {
             ),
     );
   }
-}
-
-/// Android: which server is shown, and the menu to switch. The web client belongs to the server it came from.
-class ServerButton extends StatelessWidget {
-  final Servers servers;
-  const ServerButton({super.key, required this.servers});
-
-  @override
-  Widget build(BuildContext context) => Builder(
-    builder: (b) => TextButton.icon(
-      onPressed: () => showContextMenu(context, anchorOf(b), title: 'Servers', serverActions(context, servers)),
-      icon: const Icon(Icons.dns_outlined, size: 18),
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 220),
-            child: Text(servers.current!.name, overflow: TextOverflow.ellipsis),
-          ),
-          const Icon(Icons.expand_more, size: 18),
-        ],
-      ),
-      style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
-    ),
-  );
 }
 
 List<MenuAction> serverActions(BuildContext context, Servers servers) => [

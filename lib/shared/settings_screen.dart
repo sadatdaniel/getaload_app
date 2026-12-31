@@ -308,7 +308,7 @@ Widget _appearance() {
       SettingsRow(
         title: 'Show files as',
         trailing: Choice<bool>(
-          options: const [(true, 'Grid'), (false, 'List')],
+          options: const [(false, 'List'), (true, 'Cards')],
           value: s.filesGrid,
           onChanged: (v) => s.filesGrid = v,
         ),
@@ -327,7 +327,7 @@ Widget _player() {
       if (!kIsWeb) ...[
         SettingsRow(
           title: 'Buffer',
-          subtitle: '${s.bufferMiB} MiB of memory for reading ahead',
+          subtitle: '${s.bufferMiB} MB of memory for reading ahead',
           trailing: _slider(s.bufferMiB.toDouble(), 16, 512, 31, (v) => s.bufferMiB = v.round()),
         ),
         SettingsRow(
@@ -362,8 +362,8 @@ Widget _player() {
         trailing: _slider(s.subtitleScale, 0.5, 3, 25, (v) => s.subtitleScale = v),
       ),
       SettingsRow(
-        title: 'Play the next file in the folder',
-        subtitle: 'When a video ends, continue with the next one.',
+        title: 'Play the next one',
+        subtitle: 'When a video or song ends, the next one of the folder or series starts.',
         trailing: Switch(value: s.autoplayNext, onChanged: (v) => s.autoplayNext = v),
       ),
     ],

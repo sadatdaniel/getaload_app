@@ -10,6 +10,14 @@ String? timeLeft(num bytes, num perSecond) {
   return 'about ${m ~/ 60} h${m % 60 == 0 ? '' : ' ${m % 60} min'} left';
 }
 
+/// "34 min", "1 h 20 min"
+String minutes(Duration d) {
+  final m = (d.inSeconds / 60).round();
+  return m < 60 ? '${m < 1 ? 1 : m} min' : '${m ~/ 60} h${m % 60 == 0 ? '' : ' ${m % 60} min'}';
+}
+
+String capital(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
 /// "today 14:10", "yesterday 9:05", "28 Dec", "3 Jan 2025"
 String when(DateTime t, [DateTime? now]) {
   now ??= DateTime.now();
@@ -19,13 +27,14 @@ String when(DateTime t, [DateTime? now]) {
   return '${t.day} ${months[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
 }
 
+/// "1.4 GB", "512 MB": thousands, as on phones, disks and Macs.
 String fmtBytes(num n) {
-  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   var i = 0;
   var v = n.toDouble();
-  while (v >= 1024 && i < u.length - 1) {
-    v /= 1024;
+  while (v >= 999.5 && i < u.length - 1) {
+    v /= 1000;
     i++;
   }
-  return '${v.toStringAsFixed(i == 0 ? 0 : 1)} ${u[i]}';
+  return '${v.toStringAsFixed(i == 0 || v >= 99.95 ? 0 : 1)} ${u[i]}';
 }

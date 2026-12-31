@@ -1,5 +1,5 @@
-// Watch progress follows the user across devices: each server file's position is one of the signed-in user's
-// preferences on the server ("w_<hash>"), merged into this device's Continue watching when Media opens.
+// Watch progress follows the person across devices: where they stopped a file ("w_<hash>") and what they watched to the
+// end ("d_<hash>") are preferences of theirs on the server. state/media.dart merges them into this device's.
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -24,8 +24,16 @@ class WatchSync {
     _sent[k] = DateTime.now();
     final api = Api(srv);
     try {
-      final finished = dur > Duration.zero && pos > dur * 0.95 || pos < const Duration(seconds: 5);
+      final finished = AppSettings.isFinished(pos, dur), at = DateTime.now().millisecondsSinceEpoch;
+      // A key of its own: apps before v0.7 would show it under Continue watching.
       if (finished) {
+        await api.call('PUT', '/v1/prefs/d_${k.substring(2)}', {
+          'path': src['path'],
+          'archive': src['archive'] ?? '',
+          'at': at,
+        });
+      }
+      if (finished || pos < const Duration(seconds: 5)) {
         await api.call('DELETE', '/v1/prefs/$k');
       } else {
         await api.call('PUT', '/v1/prefs/$k', {
@@ -34,7 +42,7 @@ class WatchSync {
           'archive': src['archive'] ?? '',
           'pos': pos.inMilliseconds,
           'dur': dur.inMilliseconds,
-          'at': DateTime.now().millisecondsSinceEpoch,
+          'at': at,
         });
       }
     } catch (_) {
@@ -59,17 +67,5 @@ class WatchSync {
     } finally {
       api.close();
     }
-  }
-
-  /// Merges the user's positions from the server into this device's Continue watching.
-  static Future<void> pull(Api api) async {
-    if (api.server.user.isEmpty) return;
-    try {
-      final p = (await api.call('GET', '/v1/prefs')) as Map<String, dynamic>? ?? {};
-      final watched = p.entries
-          .where((e) => e.key.startsWith('w_') && e.value is Map)
-          .map((e) => (e.value as Map).cast<String, dynamic>());
-      await AppSettings.instance.mergeWatched(api.server.url, watched);
-    } catch (_) {}
   }
 }

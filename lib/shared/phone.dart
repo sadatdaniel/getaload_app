@@ -104,7 +104,9 @@ class _PhoneViewState extends State<PhoneView> {
     play(
       context,
       item(f),
-      list: i < 0 ? null : Playlist(length: media.length, index: i, open: (n) async => item(media[n])),
+      list: i < 0
+          ? null
+          : Playlist(length: media.length, index: i, open: (n) async => item(media[n]), name: (n) => name(media[n])),
     );
   }
 
@@ -144,9 +146,7 @@ class _PhoneViewState extends State<PhoneView> {
           const Padding(
             padding: EdgeInsets.all(32),
             child: Center(
-              child: Text(
-                'Nothing on this phone yet. In Files, open a file\'s menu and choose "Download to this phone".',
-              ),
+              child: Text('Nothing on this phone yet. In Files, open a file\'s menu and choose "Save to this phone".'),
             ),
           ),
         for (final f in _files)

@@ -82,7 +82,11 @@ ThemeData appTheme(Brightness b) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(shape: const RoundedRectangleBorder(borderRadius: r8)),
     ),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(shape: RoundedRectangleBorder(borderRadius: r12)),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: cs.primary,
+      foregroundColor: cs.onPrimary,
+      shape: const RoundedRectangleBorder(borderRadius: r12),
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: cs.surface,
       shape: const RoundedRectangleBorder(borderRadius: r12),

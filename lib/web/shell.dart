@@ -2,11 +2,15 @@
 import 'package:flutter/material.dart';
 
 import '../core/servers.dart';
+import '../shared/files.dart';
+import '../shared/library.dart';
 import '../shared/person.dart';
 import '../shared/place_link.dart';
 import '../shared/sections.dart';
 import '../shared/window.dart';
 import '../state/downloads.dart';
+import '../state/files.dart';
+import '../state/media.dart';
 import '../state/place.dart';
 import 'downloads.dart';
 
@@ -14,7 +18,16 @@ class WebShell extends StatelessWidget {
   final Servers servers;
   final Place place;
   final Downloads downloads;
-  const WebShell({super.key, required this.servers, required this.place, required this.downloads});
+  final Files files;
+  final Media media;
+  const WebShell({
+    super.key,
+    required this.servers,
+    required this.place,
+    required this.downloads,
+    required this.files,
+    required this.media,
+  });
 
   @override
   Widget build(BuildContext context) => Sections(
@@ -22,6 +35,8 @@ class WebShell extends StatelessWidget {
     place: place,
     downloads: downloads,
     downloadsPage: WebDownloads(downloads: downloads, place: place),
+    filesPage: FilesPage(files: files, place: place),
+    mediaPage: MediaPage(media: media, place: place),
     builder: (context, sections, shown, pages) {
       final size = WindowSize.of(context), cs = Theme.of(context).colorScheme;
       if (size.low) {

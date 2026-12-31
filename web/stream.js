@@ -90,21 +90,26 @@ window.getaloadStream = (video, base, type, duration, start) => {
   };
 };
 
-// While another file is opened the video has no size for a moment and Flutter takes it off the page, which makes the
-// browser pause it. Nobody asked for that: carry on. Returns a function that ends this.
+// While another file is opened the video has no size for a moment and Flutter takes it off the page, sometimes twice,
+// which makes the browser pause it. Nobody asked for that: carry on. Returns a function that ends this.
 window.getaloadKeepPlaying = (video) => {
   const { pause } = video;
-  let asked = false; // by a person or the app, through pause(); media keys count too once something has played
+  let asked = false; // by a person or the app, through pause(); media keys count too once it has settled
+  let opened = 0;
   video.pause = () => { asked = !video.paused; pause.call(video); };
-  const fresh = () => { asked = false; };
+  const fresh = () => { asked = false; opened = Date.now(); };
+  const sized = () => { opened = Date.now(); };
   const go = () => {
-    if (!asked && !video.ended && (!video.isConnected || !video.played.length)) video.play().catch(() => {});
+    const settling = !video.isConnected || !video.played.length || Date.now() - opened < 2000;
+    if (!asked && !video.ended && settling) video.play().catch(() => {});
     asked = false;
   };
   video.addEventListener('emptied', fresh);
+  video.addEventListener('loadedmetadata', sized);
   video.addEventListener('pause', go);
   return () => {
     video.removeEventListener('emptied', fresh);
+    video.removeEventListener('loadedmetadata', sized);
     video.removeEventListener('pause', go);
     delete video.pause;
   };

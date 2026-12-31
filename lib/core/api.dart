@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'format.dart';
 import 'transport.dart' if (dart.library.js_interop) 'transport_web.dart';
 
 /// One saved server. Several can be saved; the token is per device and per server.
@@ -79,16 +80,33 @@ String fingerprint(List<int> der) => sha256.convert(der).toString();
 
 /// The order people expect: numbers count as numbers, so "Episode 2" comes before "Episode 10".
 int byName(String a, String b) {
-  final part = RegExp(r'\d+|\D+');
-  final x = part.allMatches(a.toLowerCase()).iterator, y = part.allMatches(b.toLowerCase()).iterator;
-  while (true) {
-    final more = x.moveNext();
-    if (!y.moveNext()) return more ? 1 : a.compareTo(b);
-    if (!more) return -1;
-    final p = x.current[0]!, q = y.current[0]!, m = BigInt.tryParse(p), n = BigInt.tryParse(q);
-    final c = m != null && n != null ? m.compareTo(n) : p.compareTo(q);
-    if (c != 0) return c;
+  final x = a.toLowerCase(), y = b.toLowerCase();
+  bool digit(String s, int i) => i < s.length && s.codeUnitAt(i) ^ 0x30 < 10;
+  var i = 0, j = 0;
+  while (i < x.length && j < y.length) {
+    if (digit(x, i) && digit(y, j)) {
+      while (digit(x, i) && x.codeUnitAt(i) == 0x30) {
+        i++; // zeros in front don't count
+      }
+      while (digit(y, j) && y.codeUnitAt(j) == 0x30) {
+        j++;
+      }
+      final m = i, n = j;
+      while (digit(x, i)) {
+        i++;
+      }
+      while (digit(y, j)) {
+        j++;
+      }
+      final c = i - m != j - n ? (i - m) - (j - n) : x.substring(m, i).compareTo(y.substring(n, j)); // longer is larger
+      if (c != 0) return c;
+    } else {
+      final c = x.codeUnitAt(i++) - y.codeUnitAt(j++);
+      if (c != 0) return c;
+    }
   }
+  final c = (x.length - i) - (y.length - j);
+  return c != 0 ? c : a.compareTo(b);
 }
 
 /// A file or folder on the server, or an entry inside an archive (then [archive] is the archive's path).
@@ -121,9 +139,15 @@ class FileEntry {
     path: j['path'],
     dir: j['dir'] ?? false,
     size: j['size'] ?? 0,
-    modTime: DateTime.tryParse(j['modTime'] ?? ''),
+    modTime: _time(j['modTime']),
     archive: archive,
   );
+
+  // Some archives have no dates and say the year 1 or 1980.
+  static DateTime? _time(Object? s) {
+    final t = DateTime.tryParse('${s ?? ''}')?.toLocal();
+    return t != null && t.year > 1980 ? t : null;
+  }
 
   String get ext => name.contains('.') ? name.substring(name.lastIndexOf('.') + 1).toLowerCase() : '';
   bool get isArchive =>
@@ -168,6 +192,15 @@ class FileEntry {
 
   /// Opens in the built-in viewer (text, PDF, image).
   bool get viewable => !dir && (textExts.contains(ext) || imageExts.contains(ext) || ext == 'pdf');
+}
+
+/// The disk of the server, in bytes.
+typedef Space = ({num free, num total});
+
+extension SpaceLeft on Space {
+  /// Under a tenth, but 50 GB are enough on any disk.
+  bool get low => total > 0 && free < total / 10 && free < 50e9;
+  String get text => '${fmtBytes(free)} free';
 }
 
 class Api {
@@ -252,7 +285,14 @@ class Api {
   Future<void> copy(String from, String to) => call('POST', '/v1/fs/copy', {'from': from, 'to': to});
   Future<void> delete(String path) => call('DELETE', '/v1/fs?path=${_q(path)}');
   Future<void> toDrive(String path, {bool move = false}) => call('POST', '/v1/copy', {'path': path, 'move': move});
-  Future<Map<String, dynamic>> usage() async => await call('GET', '/v1/fs/usage');
+  Future<Space> space() async {
+    final u = await call('GET', '/v1/fs/usage');
+    return (free: u['free'] as num? ?? 0, total: u['total'] as num? ?? 0);
+  }
+
+  /// The files that take the most space, largest first.
+  Future<List<FileEntry>> largest() async =>
+      ((await call('GET', '/v1/fs/largest')) as List? ?? []).map((e) => FileEntry.fromJson(e)).toList();
 
   /// A link that needs no token (for players, the browser, other apps), valid for [ttl].
   /// For an archive entry the link signs the archive and names the entry.

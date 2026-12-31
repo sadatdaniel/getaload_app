@@ -59,8 +59,15 @@ class AppSettings extends ChangeNotifier {
   bool get autoplayNext => _p.getBool('autoplayNext') ?? true;
   set autoplayNext(bool v) => _set('autoplayNext', v);
 
-  bool get filesGrid => _p.getBool('filesGrid') ?? true;
+  /// Files as cards instead of a list.
+  bool get filesGrid => _p.getBool('filesGrid') ?? false;
   set filesGrid(bool v) => _set('filesGrid', v);
+
+  /// The order of Files: name, size or modified, and whether it is turned round.
+  String get filesSort => _p.getString('filesSort') ?? 'name';
+  set filesSort(String v) => _set('filesSort', v);
+  bool get filesDown => _p.getBool('filesDown') ?? false;
+  set filesDown(bool v) => _set('filesDown', v);
 
   // ---- app updates (Android) ----
 
@@ -92,18 +99,37 @@ class AppSettings extends ChangeNotifier {
 
   // ---- resume ----
 
+  /// The subtitle file the person chose for a video, so the one that fits is there the next time.
+  String? subtitleOf(String id) => _p.getString('sub:$id');
+  Future<void> rememberSubtitle(String id, String? file) async =>
+      file == null ? await _p.remove('sub:$id') : await _p.setString('sub:$id', file);
+
   Duration? position(String id) {
     final ms = _p.getInt('pos:$id');
     return ms == null ? null : Duration(milliseconds: ms);
   }
 
-  /// Remembers where playback stopped; near the end it forgets, so the next play starts over.
+  /// Near the end counts as watched.
+  static bool isFinished(Duration pos, Duration total) => total > Duration.zero && pos > total * 0.95;
+
+  /// Remembers where playback stopped. What was watched to the end starts over the next time, and keeps its tick.
   Future<void> savePosition(String id, Duration pos, Duration total) async {
-    if (total > Duration.zero && pos > total * 0.95 || pos < const Duration(seconds: 5)) {
+    final finished = isFinished(pos, total);
+    if (finished) await _p.setInt('done:$id', DateTime.now().millisecondsSinceEpoch);
+    if (finished || pos < const Duration(seconds: 5)) {
       await _p.remove('pos:$id');
     } else {
       await _p.setInt('pos:$id', pos.inMilliseconds);
     }
+  }
+
+  /// What was watched to the end on a server, outside of archives: its path, and when.
+  Map<String, int> finished(String server) {
+    final start = 'done:server:$server::';
+    return {
+      for (final k in _p.getKeys())
+        if (k.startsWith(start)) k.substring(start.length): _p.getInt(k) ?? 0,
+    };
   }
 
   /// Recently played items, newest first: {item: Playable JSON, pos: ms, dur: ms}. Feeds "Continue watching".
@@ -124,16 +150,29 @@ class AppSettings extends ChangeNotifier {
     final l = recent
         .where((r) => r['item']['id'] != item['id'] && (here.isEmpty || where(r['item'] as Map) != here))
         .toList();
-    final finished = dur > Duration.zero && pos > dur * 0.95;
     final at = DateTime.now().millisecondsSinceEpoch;
-    if (!finished) l.insert(0, {'item': item, 'pos': pos.inMilliseconds, 'dur': dur.inMilliseconds, 'at': at});
+    if (!isFinished(pos, dur)) {
+      l.insert(0, {'item': item, 'pos': pos.inMilliseconds, 'dur': dur.inMilliseconds, 'at': at});
+    }
     await _set('recent', jsonEncode(l.take(30).toList()));
   }
 
   /// Takes what the signed-in user watched on other devices (from the server) where it is newer than here.
-  /// Each entry: {title, path, archive, pos, dur, at}.
-  Future<void> mergeWatched(String server, Iterable<Map<String, dynamic>> remote) async {
+  /// Each entry: {title, path, archive, pos, dur, at}; of [finished] ones only {path, archive, at}.
+  Future<void> mergeWatched(
+    String server,
+    Iterable<Map<String, dynamic>> remote, {
+    Iterable<Map<String, dynamic>> finished = const [],
+  }) async {
     final l = recent;
+    for (final e in finished) {
+      final id = 'server:$server:${e['archive'] ?? ''}:${e['path']}', at = (e['at'] as num? ?? 0).toInt();
+      if (at <= _int('done:$id', 0)) continue; // known here
+      await _p.setInt('done:$id', at);
+      final here = l.length;
+      l.removeWhere((r) => r['item']['id'] == id && ((r['at'] ?? 0) as num) <= at); // finished elsewhere since
+      if (l.length < here) await _p.remove('pos:$id');
+    }
     for (final e in remote) {
       final id = 'server:$server:${e['archive'] ?? ''}:${e['path']}';
       final i = l.indexWhere((r) => r['item']['id'] == id);
@@ -188,7 +227,8 @@ class AppSettings extends ChangeNotifier {
     for (final k in (_p.getStringList('list-keys') ?? []).where((k) => k.startsWith('$server|')).toList()) {
       await _p.remove('list:$k');
     }
-    for (final k in _p.getKeys().where((k) => k.startsWith('pos:server:$server:')).toList()) {
+    final own = ['pos', 'done', 'sub'].map((k) => '$k:server:$server:');
+    for (final k in _p.getKeys().where((k) => own.any(k.startsWith)).toList()) {
       await _p.remove(k);
     }
     await _set('recent', jsonEncode(recent.where((r) => r['item']['source']?['server'] != server).toList()));

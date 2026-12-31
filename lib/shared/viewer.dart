@@ -41,7 +41,7 @@ class _Viewer extends StatefulWidget {
 
 class _ViewerState extends State<_Viewer> {
   late final Future<List<int>> _data = widget.entry.size > maxViewBytes
-      ? Future.error('This file is ${fmtBytes(widget.entry.size)}; download it to open it.')
+      ? Future.error('This file is ${fmtBytes(widget.entry.size)}; save it to open it.')
       : widget.api.fileBytes(widget.entry);
   bool _wrap = true;
 

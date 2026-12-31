@@ -41,7 +41,9 @@ class Place extends ChangeNotifier {
 
   /// One step up: out of a folder or a page, then to Downloads. False at the very top.
   bool back() {
-    if (_at.length > 1) {
+    if (section == 'media' && _at.length > 1) {
+      go(const ['media']); // a folder there is one step from the start, however deep it lies
+    } else if (_at.length > 1) {
       final up = _at.sublist(0, _at.length - 1);
       go(_at.last == inArchive ? up.sublist(0, up.length - 1) : up);
     } else if (section != 'downloads') {

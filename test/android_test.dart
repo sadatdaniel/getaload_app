@@ -104,10 +104,10 @@ void main() {
     shared.value = (links: '', torrent: ('trip.torrent', utf8.encode('d4:info')));
     await settle();
     expect((find.text('Trip').evaluate().length, find.text('All 2 files').evaluate().length), (1, 1));
-    expect(find.text('Download 3.0 MiB'), findsOneWidget);
+    expect(find.text('Download 3.1 MB'), findsOneWidget);
     await t.tap(find.text('notes.txt'));
     await t.pump();
-    await t.tap(find.text('Download 2.0 MiB'));
+    await t.tap(find.text('Download 2.1 MB'));
     await settle();
     expect(jsonDecode(asked.single)['skip'], [1]);
 

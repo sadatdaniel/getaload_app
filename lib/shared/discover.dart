@@ -11,6 +11,7 @@ import '../state/place.dart';
 import 'launch.dart';
 import 'media.dart';
 import '../core/phone_addons.dart';
+import 'scroll_row.dart';
 import 'ui.dart';
 import 'window.dart';
 
@@ -149,25 +150,20 @@ class _DiscoverViewState extends State<DiscoverView> {
                 ),
               ),
             ),
-            SizedBox(
+            ScrollRow(
               height: 230,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: (r['metas'] as List).length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (_, i) {
-                  final m = (r['metas'] as List)[i] as Map<String, dynamic>;
-                  return _PosterCard(
-                    api: _api,
-                    meta: m,
-                    onTap: () {
-                      TitleScreen.previews[m['id']] = m;
-                      widget.place.go(['discover', m['type'] ?? 'movie', m['id']]);
-                    },
-                  );
-                },
-              ),
+              count: (r['metas'] as List).length,
+              builder: (_, i) {
+                final m = (r['metas'] as List)[i] as Map<String, dynamic>;
+                return _PosterCard(
+                  api: _api,
+                  meta: m,
+                  onTap: () {
+                    TitleScreen.previews[m['id']] = m;
+                    widget.place.go(['discover', m['type'] ?? 'movie', m['id']]);
+                  },
+                );
+              },
             ),
           ],
         ],

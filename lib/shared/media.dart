@@ -66,7 +66,7 @@ class Playable {
 Future<List<SubtitleSource>> subtitlesOf(Api api, FileEntry e, List<FileEntry> siblings) async {
   final subs = <SubtitleSource>[];
   Future<void> add(FileEntry s, String tag) async =>
-      subs.add(SubtitleSource((await api.signedUrl(s)).toString(), title: s.name, language: tag.split('.').last));
+      subs.add(SubtitleSource((await api.signedUrl(s)).toString(), title: s.name, language: languageOf(tag)));
   for (final s in siblings.where((s) => s.isSubtitle)) {
     final tag = subtitleTag(s.name, e.name);
     if (tag != null) await add(s, tag);
@@ -79,10 +79,11 @@ Future<List<SubtitleSource>> subtitlesOf(Api api, FileEntry e, List<FileEntry> s
     final files = await api.list(dir.path).catchError((_) => <FileEntry>[]); // playing matters more
     for (final s in files.where((s) => s.isSubtitle)) {
       final tag = subtitleTag(s.name, e.name);
-      if (tag != null || alone) await add(s, tag ?? stemOf(s.name).split(RegExp(r'[._ -]')).last);
+      if (tag != null || alone) await add(s, tag ?? stemOf(s.name));
     }
   }
-  return subs;
+  // "Film.en", then "Film.en.2": without the endings, which would turn them round.
+  return subs..sort((a, b) => byName(stemOf(a.title), stemOf(b.title)));
 }
 
 /// A server file as a Playable, with its subtitle files.
@@ -103,5 +104,6 @@ class Playlist {
   final int length;
   final int index;
   final Future<Playable> Function(int i) open;
-  const Playlist({required this.length, required this.index, required this.open});
+  final String Function(int i) name;
+  const Playlist({required this.length, required this.index, required this.open, required this.name});
 }

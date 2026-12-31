@@ -16,3 +16,6 @@ String browserAgent() => '';
 
 /// The browser's Back button; there is none here.
 void browserBack() {}
+
+/// Lets the browser save what is behind a link; there is none here.
+void browserSave(String url) {}

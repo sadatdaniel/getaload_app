@@ -7,10 +7,10 @@
 | Folder | Holds | Must not know |
 |---|---|---|
 | `core/` | Server client (`api`, `transport*`; pinned on Android, fetch on web), saved servers, this device's choices (`settings`), what kind of device this is (`device`), links from other apps (`incoming`), sizes and times in words (`format`), errors in plain words (`problem`) | Screens |
-| `state/` | What the app knows, without widgets: where the person is (`place`), the downloads of who is signed in with live progress and everything that can be done with them (`downloads`) | Screens |
-| `shared/` | Everything both products show: downloads (the list `downloads`, its `download_row`, `download_details`, `download_tools` and `torrent_files`; `add` for links and torrents), `files`, media (`library`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), the sections and their bars (`sections`), who is signed in (`person`), menus, sheets, panels, messages and rows (`ui`), window sizes (`window`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
+| `state/` | What the app knows, without widgets: where the person is (`place`), the downloads of who is signed in with live progress and everything that can be done with them (`downloads`), the open folder with its order, search and selection (`files`, `selection`), what can be played, folder by folder, and where to go on (`media`) | Screens |
+| `shared/` | Everything both products show: downloads (the list `downloads`, its `download_row`, `download_details`, `download_tools` and `torrent_files`; `add` for links and torrents), files (the page `files`, its `file_rows`, `file_tools` and `pick_folder`), media (`library`), what concerns the whole server (`strips`), file icons and cards (`icons`), names shortened in the middle (`middle_text`), `player` with its subtitles and proxy, `discover`, settings pages, signing in (`pair`), the sections and their bars (`sections`), who is signed in (`person`), menus, sheets, panels, messages and rows (`ui`), window sizes (`window`), selecting with mouse and keyboard (`select`) | `web/`, `android/` |
 | `web/` | The web client's frame: header with links; Downloads with a field that is always there (`downloads`) | `android/` |
-| `android/` | The app's frame: bar at the bottom or the side, the system's Back; Downloads with an Add button and its sheet (`downloads`) | `web/` |
+| `android/` | The app's frame: bar at the bottom or the side, the system's Back; Downloads with an Add button and its sheet (`downloads`); the phone's top bars with title, search and selection (`top_bars`) | `web/` |
 
 ## How a few things work
 
@@ -24,6 +24,9 @@
 - **Downloads:** `main.dart` keeps one `Downloads` for who is signed in; the page, the details, the number in the
   navigation and the browser's tab title listen to it. A new action goes into `Downloads` (state) and `DownloadTools`
   (row, menu, details), a new state of the server into `Download.label` and `Download.group`.
+- **Files and Media** work the same way: `main.dart` keeps one `Files` and one `Media` beside `Downloads`. The pages are shared; on Android phones they are `bare`, because the app's top bar has the title, the search and the selection. A new action on files goes into `FileTools`.
+- **What was watched:** a position is `w_<hash>`, a finished file `d_<hash>` in the person's preferences on the server (`shared/watch.dart` writes them, `state/media.dart` reads them).
+- **Pictures of the Android screens without a phone:** a widget test with the Roboto and MaterialIcons fonts of the Flutter SDK can render `AndroidShell` to a PNG.
 - **A row that can be clicked must not contain a progress bar for screen readers** (`ExcludeSemantics`): in the browser
   the whole row becomes a progress bar then, and clicks on it do nothing.
 - **Window sizes:** `WindowSize.of(context)`, never a number of pixels in a screen.

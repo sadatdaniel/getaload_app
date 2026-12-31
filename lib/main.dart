@@ -20,6 +20,8 @@ import 'shared/ui.dart';
 import 'shared/updates.dart';
 import 'shared/window.dart';
 import 'state/downloads.dart';
+import 'state/files.dart';
+import 'state/media.dart';
 import 'state/place.dart';
 import 'web/history.dart';
 import 'web/shell.dart';
@@ -118,7 +120,9 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
   late final _open = OpenAbove(history.opened);
   late String _who = _signedInTo;
   LocalKey? _above;
-  Downloads? _downloads; // of who is signed in
+  Downloads? _downloads; // of who is signed in, like the two below
+  Files? _files;
+  Media? _media;
 
   _Pages(this.servers, VoidCallback back) : history = BrowserHistory(back) {
     _follow();
@@ -131,7 +135,7 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
   void dispose() {
     servers.removeListener(_changed);
     Api.refused.removeListener(_changed);
-    _downloads?.dispose();
+    _drop();
     place.dispose();
     super.dispose();
   }
@@ -156,8 +160,20 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
   void _follow() {
     final s = _signedInTo.isEmpty ? null : servers.current, had = _downloads?.server;
     if (had?.url == s?.url && had?.token == s?.token) return;
+    _drop();
+    if (s == null) return;
+    final d = _downloads = Downloads(s)..start();
+    _files = Files(d, place)..start();
+    _media = Media(d, place)..start();
+  }
+
+  void _drop() {
+    _files?.dispose();
+    _media?.dispose();
     _downloads?.dispose();
-    _downloads = s == null ? null : (Downloads(s)..start());
+    _downloads = null;
+    _files = null;
+    _media = null;
   }
 
   @override
@@ -221,8 +237,14 @@ class _Pages extends RouterDelegate<List<String>> with ChangeNotifier, PopNaviga
             child: UpdateGate(
               server: s,
               child: kIsWeb
-                  ? WebShell(servers: servers, place: place, downloads: _downloads!)
-                  : AndroidShell(servers: servers, place: place, downloads: _downloads!),
+                  ? WebShell(servers: servers, place: place, downloads: _downloads!, files: _files!, media: _media!)
+                  : AndroidShell(
+                      servers: servers,
+                      place: place,
+                      downloads: _downloads!,
+                      files: _files!,
+                      media: _media!,
+                    ),
             ),
           ),
         if (above != null) MaterialPage(key: _above, child: above),

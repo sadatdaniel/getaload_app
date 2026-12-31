@@ -14,3 +14,21 @@ void browserBack() => _back();
 
 @JS('history.back')
 external void _back();
+
+/// Lets the browser save what is behind a link. Through a link on the page: a new window for every file counts as a
+/// pop-up, and only the first would open.
+void browserSave(String url) {
+  final a = _create('a');
+  a.href = url;
+  a.download = '';
+  a.click();
+}
+
+@JS('document.createElement')
+external _Link _create(String tag);
+
+extension type _Link(JSObject _) implements JSObject {
+  external set href(String url);
+  external set download(String name);
+  external void click();
+}

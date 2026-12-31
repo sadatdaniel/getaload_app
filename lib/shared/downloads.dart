@@ -7,6 +7,7 @@ import '../state/place.dart';
 import 'download_details.dart';
 import 'download_row.dart';
 import 'download_tools.dart';
+import 'strips.dart';
 import 'ui.dart';
 import 'window.dart';
 
@@ -84,7 +85,7 @@ class _DownloadListState extends State<DownloadList> with Says {
                 constraints: BoxConstraints(maxWidth: column ? 1100 : 900),
                 child: Column(
                   children: [
-                    if (_all.lost && _all.list != null) _lostStrip(),
+                    ServerStrips(downloads: _all, place: widget.place),
                     ?widget.top,
                     Expanded(
                       child: RefreshIndicator(
@@ -253,34 +254,6 @@ class _DownloadListState extends State<DownloadList> with Says {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _lostStrip() {
-    final cs = Theme.of(context).colorScheme, at = _all.heardAt;
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(12)),
-        child: Row(
-          children: [
-            Icon(Icons.cloud_off, color: cs.onErrorContainer),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                [
-                  "Can't reach your server. Trying again…",
-                  if (at != null) 'Last update ${TimeOfDay.fromDateTime(at).format(context)}.',
-                  'Downloads on the server continue without you.',
-                ].join(' '),
-                style: TextStyle(color: cs.onErrorContainer),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

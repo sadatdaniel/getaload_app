@@ -369,7 +369,7 @@ void main() {
         Download(job('x', state, more: more), live, (live?['rate'] ?? 0).toDouble());
     expect(
       d('downloading', {}, {'done': 1 << 20, 'total': 4 << 20, 'rate': 1 << 10}).status,
-      '25% · 1.0 MiB of 4.0 MiB · 1.0 KiB/s · about 51 min left',
+      '25% · 1.0 MB of 4.2 MB · 1.0 KB/s · about 51 min left',
     );
     expect(d('queued').status, 'Waiting for a free slot');
     expect(d('downloading', {'want': 'paused', 'done': 1, 'total': 4}).status, '25% · 1 B of 4 B');
